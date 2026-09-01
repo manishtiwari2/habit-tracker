@@ -1,0 +1,113 @@
+/**
+ * Domain model.
+ *
+ * Field names deliberately mirror the Supabase schema in `supabase/schema.sql`
+ * (snake_case columns map 1:1 to these camelCase keys via `lib/repository/supabase.ts`),
+ * so swapping the local adapter for the remote one changes no component code.
+ */
+
+export type UserId = "manish" | "anuradha";
+
+export interface User {
+  id: UserId;
+  name: string;
+  shortName: string;
+  initials: string;
+  /** CSS custom property holding this user's identity hue. */
+  accentVar: string;
+  email: string;
+}
+
+export type CategoryId =
+  | "coding"
+  | "study"
+  | "reading"
+  | "exercise"
+  | "meditation"
+  | "projects"
+  | "health"
+  | "sleep"
+  | "discipline"
+  | "other";
+
+export interface Category {
+  id: CategoryId;
+  label: string;
+  /** Tailwind-independent HSL triplet, used only in small doses. */
+  hue: string;
+}
+
+export type Frequency =
+  | { kind: "daily" }
+  /** N times per week, user picks which days are counted. */
+  | { kind: "weekly"; daysOfWeek: number[] }
+  /** Explicit target count for the month, any days. */
+  | { kind: "custom"; timesPerMonth: number };
+
+export interface Habit {
+  id: string;
+  userId: UserId;
+  name: string;
+  emoji: string;
+  description: string;
+  category: CategoryId;
+  frequency: Frequency;
+  /** Monthly goal in checks — the sheet's "30" / "20" column. */
+  targetDays: number;
+  active: boolean;
+  sortOrder: number;
+  createdAt: string;
+}
+
+/** One completion record. `date` is an ISO calendar day, `YYYY-MM-DD`. */
+export interface Completion {
+  habitId: string;
+  userId: UserId;
+  date: string;
+}
+
+export type Mood = 1 | 2 | 3 | 4 | 5;
+
+export interface MoodLog {
+  userId: UserId;
+  date: string;
+  mood: Mood;
+  note?: string;
+}
+
+export type ReactionKind = "cheer" | "fire" | "clap" | "heart" | "note";
+
+export interface Encouragement {
+  id: string;
+  fromUserId: UserId;
+  toUserId: UserId;
+  kind: ReactionKind;
+  message: string;
+  createdAt: string;
+  /** Optional anchor: the habit or milestone being celebrated. */
+  habitId?: string;
+}
+
+/** Everything the app persists, per store snapshot. */
+export interface AppData {
+  habits: Habit[];
+  completions: Completion[];
+  moods: MoodLog[];
+  encouragements: Encouragement[];
+}
+
+export interface HabitStats {
+  habit: Habit;
+  done: number;
+  target: number;
+  /** done / target, clamped to 1. */
+  rate: number;
+  currentStreak: number;
+  longestStreak: number;
+}
+
+export interface MonthKey {
+  year: number;
+  /** 0-indexed, matching JS Date. */
+  month: number;
+}

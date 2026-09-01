@@ -1,0 +1,366 @@
+import type { AppData, Completion, Habit, MoodLog, User, UserId } from "./types";
+import { lastNDays, monthKeyOf, todayISO } from "./date";
+
+export const USERS: Record<UserId, User> = {
+  manish: {
+    id: "manish",
+    name: "Manish Tiwari",
+    shortName: "Manish",
+    initials: "MT",
+    accentVar: "--u-manish",
+    email: "manish@habitos.app",
+  },
+  anuradha: {
+    id: "anuradha",
+    name: "Anuradha Tiwari",
+    shortName: "Anuradha",
+    initials: "AT",
+    accentVar: "--u-anuradha",
+    email: "anuradha@habitos.app",
+  },
+};
+
+export const USER_LIST: User[] = [USERS.manish, USERS.anuradha];
+
+/**
+ * `reliability` is not stored — it only shapes the seeded history below so the
+ * app opens with a believable past instead of an empty grid. It is taken from
+ * the per-habit completion rates in the reference sheet.
+ */
+type SeedHabit = Omit<Habit, "id" | "userId" | "createdAt"> & { reliability: number };
+
+const MANISH_HABITS: SeedHabit[] = [
+  {
+    name: "Wake up at 6AM",
+    emoji: "⏰",
+    description: "Out of bed before six. No snooze, no negotiation.",
+    category: "sleep",
+    frequency: { kind: "daily" },
+    targetDays: 30,
+    active: true,
+    sortOrder: 0,
+    reliability: 0.3,
+  },
+  {
+    name: "Drink 4L Water",
+    emoji: "💧",
+    description: "Four litres across the day. Bottle refilled and finished.",
+    category: "health",
+    frequency: { kind: "daily" },
+    targetDays: 30,
+    active: true,
+    sortOrder: 1,
+    reliability: 0.8,
+  },
+  {
+    name: "Stretching / Movement / Exercise",
+    emoji: "🧘",
+    description: "Any deliberate movement — gym, run, or a full stretch routine.",
+    category: "exercise",
+    frequency: { kind: "daily" },
+    targetDays: 30,
+    active: true,
+    sortOrder: 2,
+    reliability: 0.68,
+  },
+  {
+    name: "Read 10 Pages Atleast",
+    emoji: "📖",
+    description: "Ten pages minimum, any book. Twenty days a month is the goal.",
+    category: "reading",
+    frequency: { kind: "custom", timesPerMonth: 20 },
+    targetDays: 20,
+    active: true,
+    sortOrder: 3,
+    reliability: 0.6,
+  },
+  {
+    name: "No Social Media / Scrolling",
+    emoji: "📵",
+    description: "Zero feed scrolling. Messaging for a purpose is fine.",
+    category: "discipline",
+    frequency: { kind: "daily" },
+    targetDays: 30,
+    active: true,
+    sortOrder: 4,
+    reliability: 0.9,
+  },
+  {
+    name: "No Junk Food",
+    emoji: "🥗",
+    description: "Nothing fried, packaged, or ordered in.",
+    category: "health",
+    frequency: { kind: "daily" },
+    targetDays: 30,
+    active: true,
+    sortOrder: 5,
+    reliability: 0.78,
+  },
+  {
+    name: "Eat All Meals on Time",
+    emoji: "🍽️",
+    description: "Breakfast, lunch and dinner, each within its window.",
+    category: "health",
+    frequency: { kind: "daily" },
+    targetDays: 30,
+    active: true,
+    sortOrder: 6,
+    reliability: 0.9,
+  },
+  {
+    name: "Daily DSA Problem",
+    emoji: "💻",
+    description: "At least one problem solved end to end, not just read.",
+    category: "coding",
+    frequency: { kind: "daily" },
+    targetDays: 30,
+    active: true,
+    sortOrder: 7,
+    reliability: 0.58,
+  },
+  {
+    name: "No Adult Content / Activity",
+    emoji: "🛡️",
+    description: "Clean day. The streak here matters more than any other.",
+    category: "discipline",
+    frequency: { kind: "daily" },
+    targetDays: 30,
+    active: true,
+    sortOrder: 8,
+    reliability: 0.72,
+  },
+  {
+    name: "Daily English Speaking",
+    emoji: "🗣️",
+    description: "Speak English aloud for 15 minutes — practice or conversation.",
+    category: "study",
+    frequency: { kind: "daily" },
+    targetDays: 30,
+    active: true,
+    sortOrder: 9,
+    reliability: 0.66,
+  },
+];
+
+const ANURADHA_HABITS: SeedHabit[] = [
+  {
+    name: "Wake up at 6AM",
+    emoji: "⏰",
+    description: "Early start, quiet house, first hour to myself.",
+    category: "sleep",
+    frequency: { kind: "daily" },
+    targetDays: 30,
+    active: true,
+    sortOrder: 0,
+    reliability: 0.62,
+  },
+  {
+    name: "Morning Meditation",
+    emoji: "🪷",
+    description: "Ten minutes of breath work before the day starts.",
+    category: "meditation",
+    frequency: { kind: "daily" },
+    targetDays: 30,
+    active: true,
+    sortOrder: 1,
+    reliability: 0.84,
+  },
+  {
+    name: "Drink 3L Water",
+    emoji: "💧",
+    description: "Three litres through the day.",
+    category: "health",
+    frequency: { kind: "daily" },
+    targetDays: 30,
+    active: true,
+    sortOrder: 2,
+    reliability: 0.76,
+  },
+  {
+    name: "Walk / Yoga 30 min",
+    emoji: "🚶‍♀️",
+    description: "Half an hour of walking or a yoga session.",
+    category: "exercise",
+    frequency: { kind: "daily" },
+    targetDays: 30,
+    active: true,
+    sortOrder: 3,
+    reliability: 0.7,
+  },
+  {
+    name: "Study Session 1 Hour",
+    emoji: "📚",
+    description: "One focused, phone-away hour on the current course.",
+    category: "study",
+    frequency: { kind: "daily" },
+    targetDays: 30,
+    active: true,
+    sortOrder: 4,
+    reliability: 0.64,
+  },
+  {
+    name: "Read 10 Pages Atleast",
+    emoji: "📖",
+    description: "Ten pages before sleep.",
+    category: "reading",
+    frequency: { kind: "custom", timesPerMonth: 20 },
+    targetDays: 20,
+    active: true,
+    sortOrder: 5,
+    reliability: 0.72,
+  },
+  {
+    name: "No Junk Food",
+    emoji: "🥗",
+    description: "Home-cooked only.",
+    category: "health",
+    frequency: { kind: "daily" },
+    targetDays: 30,
+    active: true,
+    sortOrder: 6,
+    reliability: 0.82,
+  },
+  {
+    name: "No Social Media / Scrolling",
+    emoji: "📵",
+    description: "No feeds. Screen time under the limit.",
+    category: "discipline",
+    frequency: { kind: "daily" },
+    targetDays: 30,
+    active: true,
+    sortOrder: 7,
+    reliability: 0.58,
+  },
+  {
+    name: "Sleep by 10:30 PM",
+    emoji: "🌙",
+    description: "Lights out by half ten. Phone outside the room.",
+    category: "sleep",
+    frequency: { kind: "daily" },
+    targetDays: 30,
+    active: true,
+    sortOrder: 8,
+    reliability: 0.54,
+  },
+  {
+    name: "Personal Project Work",
+    emoji: "🎨",
+    description: "Any progress on the side project, five days a week.",
+    category: "projects",
+    frequency: { kind: "weekly", daysOfWeek: [1, 2, 3, 4, 5] },
+    targetDays: 22,
+    active: true,
+    sortOrder: 9,
+    reliability: 0.66,
+  },
+];
+
+/** Deterministic PRNG so the demo history is identical on every load. */
+function mulberry32(seed: number) {
+  return function () {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hash(str: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function buildHabits(userId: UserId, defs: SeedHabit[]): Habit[] {
+  return defs.map(({ reliability: _r, ...rest }, i) => ({
+    ...rest,
+    id: `${userId}-h${i + 1}`,
+    userId,
+    createdAt: new Date(2026, 5, 1).toISOString(),
+  }));
+}
+
+/**
+ * Seeds ~11 weeks of history ending today, with a gentle upward drift so the
+ * trend charts show improvement rather than noise, plus a deliberate warm
+ * streak over the last few days for each user's strongest habits.
+ */
+function buildCompletions(userId: UserId, habits: Habit[], defs: SeedHabit[]): Completion[] {
+  const days = lastNDays(77);
+  const out: Completion[] = [];
+
+  habits.forEach((habit, hi) => {
+    const base = defs[hi].reliability;
+    const rand = mulberry32(hash(habit.id));
+
+    days.forEach((date, di) => {
+      // Skip days the habit is not scheduled for.
+      if (habit.frequency.kind === "weekly") {
+        const dow = new Date(date + "T00:00:00").getDay();
+        if (!habit.frequency.daysOfWeek.includes(dow)) return;
+      }
+      // Ramp: earlier weeks are weaker, recent weeks stronger.
+      const ramp = 0.72 + 0.38 * (di / days.length);
+      const p = Math.min(0.97, base * ramp);
+      if (rand() < p) out.push({ habitId: habit.id, userId, date });
+    });
+  });
+
+  return out;
+}
+
+function buildMoods(userId: UserId): MoodLog[] {
+  const rand = mulberry32(hash(userId + "-mood"));
+  return lastNDays(30).map((date) => ({
+    userId,
+    date,
+    mood: (Math.floor(rand() * 3) + 3) as MoodLog["mood"],
+  }));
+}
+
+export function buildSeedData(): AppData {
+  const manishHabits = buildHabits("manish", MANISH_HABITS);
+  const anuradhaHabits = buildHabits("anuradha", ANURADHA_HABITS);
+
+  return {
+    habits: [...manishHabits, ...anuradhaHabits],
+    completions: [
+      ...buildCompletions("manish", manishHabits, MANISH_HABITS),
+      ...buildCompletions("anuradha", anuradhaHabits, ANURADHA_HABITS),
+    ],
+    moods: [...buildMoods("manish"), ...buildMoods("anuradha")],
+    encouragements: [
+      {
+        id: "e1",
+        fromUserId: "anuradha",
+        toUserId: "manish",
+        kind: "fire",
+        message: "Seven clean days on the discipline habits. Keep the chain going.",
+        createdAt: new Date(Date.now() - 1000 * 60 * 60 * 20).toISOString(),
+      },
+      {
+        id: "e2",
+        fromUserId: "manish",
+        toUserId: "anuradha",
+        kind: "clap",
+        message: "Your meditation streak is the most consistent thing in this app.",
+        createdAt: new Date(Date.now() - 1000 * 60 * 60 * 44).toISOString(),
+      },
+      {
+        id: "e3",
+        fromUserId: "anuradha",
+        toUserId: "manish",
+        kind: "note",
+        message: "6AM is the one that's slipping. Want to try lights-out at 11?",
+        createdAt: new Date(Date.now() - 1000 * 60 * 60 * 70).toISOString(),
+      },
+    ],
+  };
+}
+
+/** The month the app should open on. */
+export const DEFAULT_MONTH = monthKeyOf(todayISO());

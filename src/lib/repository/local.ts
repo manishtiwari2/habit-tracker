@@ -1,0 +1,143 @@
+import type { AppData, Encouragement, Habit, Mood, UserId } from "../types";
+import { buildSeedData } from "../seed";
+import type { HabitRepository } from "./index";
+
+const KEY = "habit-os:v1";
+
+/**
+ * localStorage-backed store. Writes are synchronous but the interface stays
+ * async so swapping in Supabase needs no call-site changes.
+ *
+ * Every access is guarded: storage can throw in private windows, in embedded
+ * viewers, and wherever the user has blocked site data. When it does, the app
+ * falls back to in-memory data for the session rather than failing to render.
+ */
+function read(): AppData | null {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as AppData;
+    if (!parsed || !Array.isArray(parsed.habits)) return null;
+    return {
+      habits: parsed.habits ?? [],
+      completions: parsed.completions ?? [],
+      moods: parsed.moods ?? [],
+      encouragements: parsed.encouragements ?? [],
+    };
+  } catch {
+    return null;
+  }
+}
+
+function write(data: AppData): void {
+  try {
+    localStorage.setItem(KEY, JSON.stringify(data));
+  } catch {
+    /* storage unavailable — session stays in memory */
+  }
+}
+
+export function localRepository(): HabitRepository {
+  let cache: AppData = read() ?? buildSeedData();
+  write(cache);
+
+  const commit = (next: AppData) => {
+    cache = next;
+    write(cache);
+    listeners.forEach((l) => l(cache));
+  };
+
+  const listeners = new Set<(d: AppData) => void>();
+
+  return {
+    name: "local",
+
+    async load() {
+      return cache;
+    },
+
+    async toggleCompletion(userId, habitId, date, next) {
+      const without = cache.completions.filter(
+        (c) => !(c.habitId === habitId && c.date === date && c.userId === userId),
+      );
+      commit({
+        ...cache,
+        completions: next ? [...without, { habitId, userId, date }] : without,
+      });
+    },
+
+    async setDayCompletions(userId: UserId, habitIds: string[], date: string, next: boolean) {
+      const ids = new Set(habitIds);
+      const without = cache.completions.filter(
+        (c) => !(ids.has(c.habitId) && c.date === date && c.userId === userId),
+      );
+      commit({
+        ...cache,
+        completions: next
+          ? [...without, ...habitIds.map((habitId) => ({ habitId, userId, date }))]
+          : without,
+      });
+    },
+
+    async upsertHabit(habit: Habit) {
+      const exists = cache.habits.some((h) => h.id === habit.id);
+      commit({
+        ...cache,
+        habits: exists
+          ? cache.habits.map((h) => (h.id === habit.id ? habit : h))
+          : [...cache.habits, habit],
+      });
+    },
+
+    async deleteHabit(habitId: string) {
+      commit({
+        ...cache,
+        habits: cache.habits.filter((h) => h.id !== habitId),
+        completions: cache.completions.filter((c) => c.habitId !== habitId),
+      });
+    },
+
+    async reorderHabits(habits: Habit[]) {
+      const order = new Map(habits.map((h, i) => [h.id, i]));
+      commit({
+        ...cache,
+        habits: cache.habits.map((h) =>
+          order.has(h.id) ? { ...h, sortOrder: order.get(h.id)! } : h,
+        ),
+      });
+    },
+
+    async setMood(userId: UserId, date: string, mood: Mood) {
+      const without = cache.moods.filter((m) => !(m.userId === userId && m.date === date));
+      commit({ ...cache, moods: [...without, { userId, date, mood }] });
+    },
+
+    async addEncouragement(e: Encouragement) {
+      commit({ ...cache, encouragements: [e, ...cache.encouragements] });
+    },
+
+    subscribe(onChange) {
+      listeners.add(onChange);
+      // Keep two tabs on the same device in sync for free.
+      const onStorage = (ev: StorageEvent) => {
+        if (ev.key === KEY) {
+          const fresh = read();
+          if (fresh) {
+            cache = fresh;
+            onChange(fresh);
+          }
+        }
+      };
+      window.addEventListener("storage", onStorage);
+      return () => {
+        listeners.delete(onChange);
+        window.removeEventListener("storage", onStorage);
+      };
+    },
+
+    async reset() {
+      commit(buildSeedData());
+      return cache;
+    },
+  };
+}
