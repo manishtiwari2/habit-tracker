@@ -1,5 +1,5 @@
 import { useState, useRef } from "react";
-import { Camera, Image as ImageIcon, LoaderCircle, Plus, Trash2, X } from "lucide-react";
+import { Calendar, Camera, Image as ImageIcon, LoaderCircle, Plus, Trash2, X } from "lucide-react";
 import type { GalleryPhoto, UserId } from "@/lib/types";
 import { useApp } from "@/lib/store";
 import { USERS } from "@/lib/seed";
@@ -16,6 +16,40 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Field, Textarea } from "@/components/ui/field";
+
+interface MonthGroup {
+  monthKey: string;
+  title: string;
+  photos: GalleryPhoto[];
+}
+
+function groupPhotosByMonth(photos: GalleryPhoto[]): MonthGroup[] {
+  const groups: Record<string, { title: string; photos: GalleryPhoto[] }> = {};
+
+  for (const photo of photos) {
+    const d = new Date(photo.createdAt);
+    const year = isNaN(d.getTime()) ? new Date().getFullYear() : d.getFullYear();
+    const monthNum = isNaN(d.getTime()) ? new Date().getMonth() + 1 : d.getMonth() + 1;
+    const monthStr = String(monthNum).padStart(2, "0");
+    const monthKey = `${year}-${monthStr}`;
+    const title = isNaN(d.getTime())
+      ? "Recent Memories"
+      : d.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+
+    if (!groups[monthKey]) {
+      groups[monthKey] = { title, photos: [] };
+    }
+    groups[monthKey].photos.push(photo);
+  }
+
+  return Object.keys(groups)
+    .sort((a, b) => b.localeCompare(a))
+    .map((monthKey) => ({
+      monthKey,
+      title: groups[monthKey].title,
+      photos: groups[monthKey].photos,
+    }));
+}
 
 /** Client-side image compression helper to convert images to lightweight Base64 data URLs */
 function compressImage(file: File): Promise<string> {
@@ -109,6 +143,8 @@ export function Gallery() {
   };
 
   const filteredPhotos = photos.filter((p) => filter === "all" || p.userId === filter);
+  const groupedPhotos = groupPhotosByMonth(filteredPhotos);
+
   const manishCount = photos.filter((p) => p.userId === "manish").length;
   const anuradhaCount = photos.filter((p) => p.userId === "anuradha").length;
 
@@ -121,7 +157,7 @@ export function Gallery() {
         <div>
           <h1 className="text-[24px] font-bold tracking-tight sm:text-[28px]">Shared Gallery</h1>
           <p className="mt-0.5 text-[13px] text-muted-foreground">
-            Our collection of shared memories, milestones, and daily moments.
+            Our collection of shared memories, milestones, and daily moments automatically organized by month.
           </p>
         </div>
         <Button size="sm" onClick={() => setOpenUpload(true)}>
@@ -170,7 +206,7 @@ export function Gallery() {
       </div>
 
       {/* ---------------------------------------------------------------- */}
-      {/* Photos Grid                                                      */}
+      {/* Month-Wise Grouped Photos Timeline                                */}
       {/* ---------------------------------------------------------------- */}
       {filteredPhotos.length === 0 ? (
         <Card>
@@ -188,53 +224,70 @@ export function Gallery() {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {filteredPhotos.map((photo) => {
-            const uploader = USERS[photo.userId];
-            const isMine = photo.userId === currentUserId;
-
-            return (
-              <Card
-                key={photo.id}
-                onClick={() => setSelectedPhoto(photo)}
-                className="group relative cursor-pointer overflow-hidden transition-all hover:border-foreground/20 hover:shadow-md"
-              >
-                <div className="flex items-center justify-between p-3.5 pb-2.5">
-                  <div className="flex items-center gap-2.5">
-                    <Avatar user={uploader} size={28} />
-                    <span className="text-[13px] font-medium">{uploader.shortName}</span>
-                  </div>
-                  <span className="text-[11px] text-muted-foreground">{timeAgo(photo.createdAt)}</span>
+        <div className="space-y-8">
+          {groupedPhotos.map((group) => (
+            <div key={group.monthKey} className="space-y-3.5">
+              <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2 rounded-xl bg-muted/80 px-3 py-1.5 text-[13px] font-bold text-foreground">
+                  <Calendar className="size-4 text-primary" />
+                  <span>{group.title}</span>
                 </div>
+                <span className="text-[12px] font-medium text-muted-foreground">
+                  {group.photos.length} {group.photos.length === 1 ? "photo" : "photos"}
+                </span>
+                <div className="h-px flex-1 bg-border/80" />
+              </div>
 
-                <div className="relative aspect-[4/3] w-full overflow-hidden bg-muted/30">
-                  <img
-                    src={photo.url}
-                    alt={photo.caption || "Shared photo"}
-                    className="size-full object-cover transition-transform duration-300 group-hover:scale-105"
-                    loading="lazy"
-                  />
-                  {isMine ? (
-                    <button
-                      onClick={(e) => handleDelete(photo.id, e)}
-                      aria-label="Delete photo"
-                      className="absolute right-2 top-2 grid size-8 place-items-center rounded-full bg-black/60 text-white opacity-0 transition-opacity hover:bg-destructive group-hover:opacity-100"
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                {group.photos.map((photo) => {
+                  const uploader = USERS[photo.userId];
+                  const isMine = photo.userId === currentUserId;
+
+                  return (
+                    <Card
+                      key={photo.id}
+                      onClick={() => setSelectedPhoto(photo)}
+                      className="group relative cursor-pointer overflow-hidden transition-all hover:border-foreground/20 hover:shadow-md"
                     >
-                      <Trash2 className="size-4" />
-                    </button>
-                  ) : null}
-                </div>
+                      <div className="flex items-center justify-between p-3.5 pb-2.5">
+                        <div className="flex items-center gap-2.5">
+                          <Avatar user={uploader} size={28} />
+                          <span className="text-[13px] font-medium">{uploader.shortName}</span>
+                        </div>
+                        <span className="text-[11px] text-muted-foreground">{timeAgo(photo.createdAt)}</span>
+                      </div>
 
-                {photo.caption ? (
-                  <div className="p-3.5 pt-2.5">
-                    <p className="line-clamp-2 text-[13px] leading-snug text-foreground">
-                      {photo.caption}
-                    </p>
-                  </div>
-                ) : null}
-              </Card>
-            );
-          })}
+                      <div className="relative aspect-[4/3] w-full overflow-hidden bg-muted/30">
+                        <img
+                          src={photo.url}
+                          alt={photo.caption || "Shared photo"}
+                          className="size-full object-cover transition-transform duration-300 group-hover:scale-105"
+                          loading="lazy"
+                        />
+                        {isMine ? (
+                          <button
+                            onClick={(e) => handleDelete(photo.id, e)}
+                            aria-label="Delete photo"
+                            className="absolute right-2 top-2 grid size-8 place-items-center rounded-full bg-black/60 text-white opacity-0 transition-opacity hover:bg-destructive group-hover:opacity-100"
+                          >
+                            <Trash2 className="size-4" />
+                          </button>
+                        ) : null}
+                      </div>
+
+                      {photo.caption ? (
+                        <div className="p-3.5 pt-2.5">
+                          <p className="line-clamp-2 text-[13px] leading-snug text-foreground">
+                            {photo.caption}
+                          </p>
+                        </div>
+                      ) : null}
+                    </Card>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       )}
 
