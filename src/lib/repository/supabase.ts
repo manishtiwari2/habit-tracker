@@ -1,4 +1,4 @@
-import type { AppData, Encouragement, Habit, Mood, UserId } from "../types";
+import type { AppData, Encouragement, GalleryPhoto, Habit, Mood, UserId } from "../types";
 import { getSupabase } from "../supabaseClient";
 import type { HabitRepository } from "./index";
 
@@ -54,11 +54,14 @@ export function createSupabaseRepository(): HabitRepository {
   const sb = getSupabase();
 
   async function load(): Promise<AppData> {
-    const [habits, completions, moods, encouragements] = await Promise.all([
+    const [habits, completions, moods, encouragements, photos] = await Promise.all([
       sb.from("habits").select("*"),
       sb.from("habit_completions").select("*"),
       sb.from("mood_logs").select("*"),
       sb.from("encouragements").select("*").order("created_at", { ascending: false }).limit(50),
+      Promise.resolve(
+        sb.from("gallery_photos").select("*").order("created_at", { ascending: false }),
+      ).catch(() => ({ data: null })),
     ]);
 
     return {
@@ -82,6 +85,13 @@ export function createSupabaseRepository(): HabitRepository {
         message: e.message,
         createdAt: e.created_at,
         habitId: e.habit_id ?? undefined,
+      })),
+      photos: (photos?.data ?? []).map((p: any) => ({
+        id: p.id,
+        userId: p.user_id,
+        url: p.url,
+        caption: p.caption ?? undefined,
+        createdAt: p.created_at,
       })),
     };
   }
@@ -143,6 +153,56 @@ export function createSupabaseRepository(): HabitRepository {
         habit_id: e.habitId ?? null,
         created_at: e.createdAt,
       });
+    },
+
+    async addPhoto(photo: GalleryPhoto) {
+      let finalUrl = photo.url;
+
+      // If url is base64 data, attempt to upload to Supabase Storage bucket 'gallery'
+      if (photo.url.startsWith("data:image/")) {
+        try {
+          const match = photo.url.match(/^data:(image\/\w+);base64,(.+)$/);
+          if (match) {
+            const mimeType = match[1];
+            const base64Data = match[2];
+            const ext = mimeType.split("/")[1] || "jpeg";
+            const filePath = `${photo.userId}/${photo.id}.${ext}`;
+
+            // Convert base64 string to Uint8Array
+            const byteCharacters = atob(base64Data);
+            const byteNumbers = new Array(byteCharacters.length);
+            for (let i = 0; i < byteCharacters.length; i++) {
+              byteNumbers[i] = byteCharacters.charCodeAt(i);
+            }
+            const byteArray = new Uint8Array(byteNumbers);
+
+            const { data: uploadData, error: uploadErr } = await sb.storage
+              .from("gallery")
+              .upload(filePath, byteArray, { contentType: mimeType, upsert: true });
+
+            if (!uploadErr && uploadData) {
+              const { data: publicUrlData } = sb.storage.from("gallery").getPublicUrl(filePath);
+              if (publicUrlData?.publicUrl) {
+                finalUrl = publicUrlData.publicUrl;
+              }
+            }
+          }
+        } catch {
+          /* Fall back to storing data URL directly in Postgres column */
+        }
+      }
+
+      await sb.from("gallery_photos").insert({
+        id: photo.id,
+        user_id: photo.userId,
+        url: finalUrl,
+        caption: photo.caption ?? null,
+        created_at: photo.createdAt,
+      });
+    },
+
+    async deletePhoto(photoId: string) {
+      await sb.from("gallery_photos").delete().eq("id", photoId);
     },
 
     subscribe(onChange) {

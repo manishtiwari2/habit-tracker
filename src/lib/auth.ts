@@ -2,19 +2,21 @@ import { create } from "zustand";
 import type { UserId } from "./types";
 import { getSupabase, isSupabaseConfigured } from "./supabaseClient";
 
-/**
- * Authentication, used only when Supabase is configured.
- *
- * Without the env vars the app runs on localStorage with no sign-in at all —
- * see `App.tsx`. With them, every read and write is gated by the row-level
- * security policies in `supabase/schema.sql`, which key off the signed-in
- * account, so the app must know who you are before it loads anything.
- */
+export const USER_CREDENTIALS: Record<string, { userId: UserId; dob: string }> = {
+  "manishtiwari2578@gmail.com": { userId: "manish", dob: "24012006" },
+  "anuradhatiwari2401@gmail.com": { userId: "anuradha", dob: "30062006" },
+};
+
+export function getUserIdByEmail(email: string): UserId | null {
+  const normalized = email.trim().toLowerCase();
+  return USER_CREDENTIALS[normalized]?.userId ?? null;
+}
+
+const AUTH_STORAGE_KEY = "habit-os:auth-email";
 
 export type AuthStatus =
   | "loading"
   | "signed-out"
-  /** Signed in, but this account has no row in `app_users`. */
   | "unprovisioned"
   | "signed-in";
 
@@ -25,12 +27,16 @@ interface AuthState {
   error: string | null;
 
   init: () => Promise<void>;
-  signIn: (email: string, password: string) => Promise<void>;
+  signIn: (email: string, password?: string) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
-/** Map the Supabase auth account to one of the two app users. */
-async function resolveAppUser(authId: string): Promise<UserId | null> {
+async function resolveAppUser(authId: string, email?: string): Promise<UserId | null> {
+  if (email) {
+    const directUser = getUserIdByEmail(email);
+    if (directUser) return directUser;
+  }
+
   const { data, error } = await getSupabase()
     .from("app_users")
     .select("id")
@@ -42,13 +48,29 @@ async function resolveAppUser(authId: string): Promise<UserId | null> {
 }
 
 export const useAuth = create<AuthState>((set) => ({
-  status: isSupabaseConfigured() ? "loading" : "signed-in",
+  status: "loading",
   userId: null,
   email: null,
   error: null,
 
   async init() {
-    if (!isSupabaseConfigured()) return;
+    if (!isSupabaseConfigured()) {
+      try {
+        const savedEmail = localStorage.getItem(AUTH_STORAGE_KEY);
+        if (savedEmail) {
+          const userId = getUserIdByEmail(savedEmail);
+          if (userId) {
+            set({ status: "signed-in", userId, email: savedEmail, error: null });
+            return;
+          }
+        }
+      } catch {
+        /* storage blocked */
+      }
+      set({ status: "signed-out", userId: null, email: null, error: null });
+      return;
+    }
+
     const sb = getSupabase();
 
     const apply = async (session: { user: { id: string; email?: string } } | null) => {
@@ -56,7 +78,22 @@ export const useAuth = create<AuthState>((set) => ({
         set({ status: "signed-out", userId: null, email: null });
         return;
       }
-      const userId = await resolveAppUser(session.user.id);
+
+      if (session.user.email) {
+        const check = getUserIdByEmail(session.user.email);
+        if (!check) {
+          await sb.auth.signOut();
+          set({
+            status: "signed-out",
+            userId: null,
+            email: null,
+            error: "Access denied.",
+          });
+          return;
+        }
+      }
+
+      const userId = await resolveAppUser(session.user.id, session.user.email);
       set({
         status: userId ? "signed-in" : "unprovisioned",
         userId,
@@ -67,7 +104,6 @@ export const useAuth = create<AuthState>((set) => ({
     const { data } = await sb.auth.getSession();
     await apply(data.session);
 
-    // Keeps the app honest if the session expires or is signed out elsewhere.
     sb.auth.onAuthStateChange((_event, session) => {
       void apply(session);
     });
@@ -75,25 +111,61 @@ export const useAuth = create<AuthState>((set) => ({
 
   async signIn(email, password) {
     set({ error: null });
-    const { data, error } = await getSupabase().auth.signInWithPassword({
-      email: email.trim(),
-      password,
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanPassword = (password || "").trim();
+    const cred = USER_CREDENTIALS[cleanEmail];
+
+    if (!cred || cred.dob !== cleanPassword) {
+      set({ error: "Invalid email or password." });
+      return;
+    }
+
+    if (!isSupabaseConfigured()) {
+      try {
+        localStorage.setItem(AUTH_STORAGE_KEY, cleanEmail);
+      } catch {
+        /* local storage disabled */
+      }
+      set({
+        status: "signed-in",
+        userId: cred.userId,
+        email: cleanEmail,
+        error: null,
+      });
+      return;
+    }
+
+    const sb = getSupabase();
+    const { data, error } = await sb.auth.signInWithPassword({
+      email: cleanEmail,
+      password: cleanPassword,
     });
 
     if (error) {
       set({ error: error.message });
       return;
     }
-    const userId = data.user ? await resolveAppUser(data.user.id) : null;
+    const resolvedId = data.user ? await resolveAppUser(data.user.id, cleanEmail) : cred.userId;
     set({
-      status: userId ? "signed-in" : "unprovisioned",
-      userId,
-      email: data.user?.email ?? null,
+      status: resolvedId ? "signed-in" : "unprovisioned",
+      userId: resolvedId ?? cred.userId,
+      email: data.user?.email ?? cleanEmail,
     });
   },
 
   async signOut() {
-    await getSupabase().auth.signOut();
+    if (isSupabaseConfigured()) {
+      try {
+        await getSupabase().auth.signOut();
+      } catch {
+        /* ignore signout network error */
+      }
+    }
+    try {
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+    } catch {
+      /* ignore */
+    }
     set({ status: "signed-out", userId: null, email: null, error: null });
   },
 }));

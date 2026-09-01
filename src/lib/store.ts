@@ -2,6 +2,7 @@ import { create } from "zustand";
 import type {
   AppData,
   Encouragement,
+  GalleryPhoto,
   Habit,
   MonthKey,
   Mood,
@@ -13,7 +14,7 @@ import { DEFAULT_MONTH, USERS } from "./seed";
 import { todayISO } from "./date";
 import { uid } from "./utils";
 
-const EMPTY: AppData = { habits: [], completions: [], moods: [], encouragements: [] };
+const EMPTY: AppData = { habits: [], completions: [], moods: [], encouragements: [], photos: [] };
 
 interface AppState {
   data: AppData;
@@ -37,6 +38,9 @@ interface AppState {
 
   logMood: (date: string, mood: Mood) => Promise<void>;
   encourage: (to: UserId, kind: ReactionKind, message: string) => Promise<void>;
+
+  addPhoto: (url: string, caption?: string) => Promise<void>;
+  deletePhoto: (photoId: string) => Promise<void>;
 
   resetDemo: () => Promise<void>;
 }
@@ -189,6 +193,37 @@ export const useApp = create<AppState>((set, get) => ({
       await getRepository().addEncouragement(e);
     } catch (err) {
       console.error("Failed to send encouragement, rolling back", err);
+      set({ data: previous });
+    }
+  },
+
+  async addPhoto(url, caption) {
+    const { data, currentUserId } = get();
+    const previous = data;
+    const photo: GalleryPhoto = {
+      id: uid("img"),
+      userId: currentUserId,
+      url,
+      caption,
+      createdAt: new Date().toISOString(),
+    };
+    set({ data: { ...data, photos: [photo, ...(data.photos || [])] } });
+    try {
+      await getRepository().addPhoto(photo);
+    } catch (err) {
+      console.error("Failed to add photo, rolling back", err);
+      set({ data: previous });
+    }
+  },
+
+  async deletePhoto(photoId) {
+    const { data } = get();
+    const previous = data;
+    set({ data: { ...data, photos: (data.photos || []).filter((p) => p.id !== photoId) } });
+    try {
+      await getRepository().deletePhoto(photoId);
+    } catch (err) {
+      console.error("Failed to delete photo, rolling back", err);
       set({ data: previous });
     }
   },

@@ -89,12 +89,21 @@ export interface Encouragement {
   read?: boolean;
 }
 
+export interface GalleryPhoto {
+  id: string;
+  userId: UserId;
+  url: string;
+  caption?: string;
+  createdAt: string;
+}
+
 /** Everything the app persists, per store snapshot. */
 export interface AppData {
   habits: Habit[];
   completions: Completion[];
   moods: MoodLog[];
   encouragements: Encouragement[];
+  photos: GalleryPhoto[];
 }
 
 export interface HabitStats {

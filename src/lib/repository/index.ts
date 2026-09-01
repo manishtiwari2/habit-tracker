@@ -1,4 +1,4 @@
-import type { AppData, Encouragement, Habit, Mood, UserId } from "../types";
+import type { AppData, Encouragement, GalleryPhoto, Habit, Mood, UserId } from "../types";
 import { localRepository } from "./local";
 import { createSupabaseRepository } from "./supabase";
 import { isSupabaseConfigured } from "../supabaseClient";
@@ -26,6 +26,9 @@ export interface HabitRepository {
 
   setMood(userId: UserId, date: string, mood: Mood): Promise<void>;
   addEncouragement(e: Encouragement): Promise<void>;
+
+  addPhoto(photo: GalleryPhoto): Promise<void>;
+  deletePhoto(photoId: string): Promise<void>;
 
   /** Push updates from the other user. Returns an unsubscribe function. */
   subscribe?(onChange: (data: AppData) => void): () => void;

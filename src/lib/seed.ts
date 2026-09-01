@@ -8,7 +8,7 @@ export const USERS: Record<UserId, User> = {
     shortName: "Manish",
     initials: "MT",
     accentVar: "--u-manish",
-    email: "manish@habitos.app",
+    email: "manishtiwari2578@gmail.com",
   },
   anuradha: {
     id: "anuradha",
@@ -16,7 +16,7 @@ export const USERS: Record<UserId, User> = {
     shortName: "Anuradha",
     initials: "AT",
     accentVar: "--u-anuradha",
-    email: "anuradha@habitos.app",
+    email: "anuradhatiwari2401@gmail.com",
   },
 };
 
@@ -359,6 +359,7 @@ export function buildSeedData(): AppData {
         createdAt: new Date(Date.now() - 1000 * 60 * 60 * 70).toISOString(),
       },
     ],
+    photos: [],
   };
 }
 

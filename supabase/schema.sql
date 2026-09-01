@@ -185,12 +185,43 @@ create policy members_send_encouragements on public.encouragements
   for insert
   with check (from_user_id = public.current_app_user_id());
 
+-- -----------------------------------------------------------------------------
+-- Gallery photos — shared photo album.
+-- -----------------------------------------------------------------------------
+create table if not exists public.gallery_photos (
+  id         text primary key default gen_random_uuid()::text,
+  user_id    text not null references public.app_users (id) on delete cascade,
+  url        text not null,
+  caption    text,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists gallery_photos_created_idx
+  on public.gallery_photos (created_at desc);
+
+-- =============================================================================
+-- Row-level security
+-- =============================================================================
+
+alter table public.gallery_photos enable row level security;
+
+drop policy if exists members_read_photos on public.gallery_photos;
+create policy members_read_photos on public.gallery_photos
+  for select using (public.is_member());
+
+drop policy if exists members_write_photos on public.gallery_photos;
+create policy members_write_photos on public.gallery_photos
+  for all
+  using (user_id = public.current_app_user_id())
+  with check (user_id = public.current_app_user_id());
+
 -- =============================================================================
 -- Realtime
 -- =============================================================================
 alter publication supabase_realtime add table public.habit_completions;
 alter publication supabase_realtime add table public.habits;
 alter publication supabase_realtime add table public.encouragements;
+alter publication supabase_realtime add table public.gallery_photos;
 
 -- =============================================================================
 -- Seed the two accounts
@@ -199,7 +230,7 @@ alter publication supabase_realtime add table public.encouragements;
 -- 2. Copy each generated UUID into the statements below.
 -- =============================================================================
 -- insert into public.app_users (id, auth_id, name, short_name, email) values
---   ('manish',   '<MANISH_AUTH_UUID>',   'Manish Tiwari',   'Manish',   'manish@example.com'),
---   ('anuradha', '<ANURADHA_AUTH_UUID>', 'Anuradha Tiwari', 'Anuradha', 'anuradha@example.com')
+--   ('manish',   '<MANISH_AUTH_UUID>',   'Manish Tiwari',   'Manish',   'manishtiwari2578@gmail.com'),
+--   ('anuradha', '<ANURADHA_AUTH_UUID>', 'Anuradha Tiwari', 'Anuradha', 'anuradhatiwari2401@gmail.com')
 -- on conflict (id) do update
 --   set auth_id = excluded.auth_id, email = excluded.email;

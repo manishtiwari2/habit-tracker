@@ -1,4 +1,4 @@
-import type { AppData, Encouragement, Habit, Mood, UserId } from "../types";
+import type { AppData, Encouragement, GalleryPhoto, Habit, Mood, UserId } from "../types";
 import { buildSeedData } from "../seed";
 import type { HabitRepository } from "./index";
 
@@ -23,6 +23,7 @@ function read(): AppData | null {
       completions: parsed.completions ?? [],
       moods: parsed.moods ?? [],
       encouragements: parsed.encouragements ?? [],
+      photos: parsed.photos ?? [],
     };
   } catch {
     return null;
@@ -114,6 +115,14 @@ export function localRepository(): HabitRepository {
 
     async addEncouragement(e: Encouragement) {
       commit({ ...cache, encouragements: [e, ...cache.encouragements] });
+    },
+
+    async addPhoto(photo: GalleryPhoto) {
+      commit({ ...cache, photos: [photo, ...cache.photos] });
+    },
+
+    async deletePhoto(photoId: string) {
+      commit({ ...cache, photos: cache.photos.filter((p) => p.id !== photoId) });
     },
 
     subscribe(onChange) {
