@@ -97,6 +97,46 @@ export interface GalleryPhoto {
   createdAt: string;
 }
 
+export type GoalCategory = "travel" | "health" | "learning" | "relationship" | "finance" | "lifestyle";
+
+export interface PairGoal {
+  id: string;
+  title: string;
+  description?: string;
+  category: GoalCategory;
+  targetDate?: string;
+  completed: boolean;
+  completedBy?: UserId | "both";
+  completedAt?: string;
+  targetAmount?: number;
+  currentAmount?: number;
+  unit?: string;
+}
+
+export type ChallengeKind = "streak_sprint" | "completion_marathon" | "mindfulness" | "photo_memories";
+
+export interface PartnerChallenge {
+  id: string;
+  title: string;
+  description: string;
+  kind: ChallengeKind;
+  durationDays: number;
+  targetValue: number;
+  unit: string;
+  startDate: string;
+  completedManish?: boolean;
+  completedAnuradha?: boolean;
+}
+
+export interface AchievementBadge {
+  id: string;
+  title: string;
+  description: string;
+  iconName: string;
+  category: "streak" | "completions" | "together" | "gallery" | "mindset";
+  requiredValue: number;
+}
+
 /** Everything the app persists, per store snapshot. */
 export interface AppData {
   habits: Habit[];
@@ -104,6 +144,9 @@ export interface AppData {
   moods: MoodLog[];
   encouragements: Encouragement[];
   photos: GalleryPhoto[];
+  goals?: PairGoal[];
+  challenges?: PartnerChallenge[];
+  unlockedBadges?: Record<string, { manish?: string; anuradha?: string }>;
 }
 
 export interface HabitStats {

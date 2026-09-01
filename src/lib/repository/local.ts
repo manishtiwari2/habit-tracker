@@ -1,4 +1,4 @@
-import type { AppData, Encouragement, GalleryPhoto, Habit, Mood, UserId } from "../types";
+import type { AppData, Encouragement, GalleryPhoto, Habit, Mood, PairGoal, UserId } from "../types";
 import { buildSeedData } from "../seed";
 import type { HabitRepository } from "./index";
 
@@ -24,6 +24,9 @@ function read(): AppData | null {
       moods: parsed.moods ?? [],
       encouragements: parsed.encouragements ?? [],
       photos: parsed.photos ?? [],
+      goals: parsed.goals ?? [],
+      challenges: parsed.challenges ?? [],
+      unlockedBadges: parsed.unlockedBadges ?? {},
     };
   } catch {
     return null;
@@ -123,6 +126,29 @@ export function localRepository(): HabitRepository {
 
     async deletePhoto(photoId: string) {
       commit({ ...cache, photos: cache.photos.filter((p) => p.id !== photoId) });
+    },
+
+    async upsertGoal(goal: PairGoal) {
+      const existing = (cache.goals || []).filter((g) => g.id !== goal.id);
+      commit({ ...cache, goals: [goal, ...existing] });
+    },
+
+    async deleteGoal(goalId: string) {
+      commit({ ...cache, goals: (cache.goals || []).filter((g) => g.id !== goalId) });
+    },
+
+    async updateGoalProgress(goalId: string, currentAmount: number, completed?: boolean, completedBy?: UserId | "both") {
+      const updated = (cache.goals || []).map((g) => {
+        if (g.id !== goalId) return g;
+        return {
+          ...g,
+          currentAmount,
+          completed: completed ?? (g.targetAmount ? currentAmount >= g.targetAmount : g.completed),
+          completedBy: completedBy ?? g.completedBy,
+          completedAt: completed ? new Date().toISOString() : g.completedAt,
+        };
+      });
+      commit({ ...cache, goals: updated });
     },
 
     subscribe(onChange) {

@@ -1,4 +1,4 @@
-import type { AppData, Encouragement, GalleryPhoto, Habit, Mood, UserId } from "../types";
+import type { AppData, Encouragement, GalleryPhoto, Habit, Mood, PairGoal, UserId } from "../types";
 import { getSupabase } from "../supabaseClient";
 import type { HabitRepository } from "./index";
 
@@ -54,13 +54,16 @@ export function createSupabaseRepository(): HabitRepository {
   const sb = getSupabase();
 
   async function load(): Promise<AppData> {
-    const [habits, completions, moods, encouragements, photos] = await Promise.all([
+    const [habits, completions, moods, encouragements, photos, goals] = await Promise.all([
       sb.from("habits").select("*"),
       sb.from("habit_completions").select("*"),
       sb.from("mood_logs").select("*"),
       sb.from("encouragements").select("*").order("created_at", { ascending: false }).limit(50),
       Promise.resolve(
         sb.from("gallery_photos").select("*").order("created_at", { ascending: false }),
+      ).catch(() => ({ data: null })),
+      Promise.resolve(
+        sb.from("pair_goals").select("*").order("created_at", { ascending: false }),
       ).catch(() => ({ data: null })),
     ]);
 
@@ -92,6 +95,19 @@ export function createSupabaseRepository(): HabitRepository {
         url: p.url,
         caption: p.caption ?? undefined,
         createdAt: p.created_at,
+      })),
+      goals: (goals?.data ?? []).map((g: any) => ({
+        id: g.id,
+        title: g.title,
+        description: g.description ?? undefined,
+        category: g.category,
+        targetDate: g.target_date ?? undefined,
+        completed: g.completed ?? false,
+        completedBy: g.completed_by ?? undefined,
+        completedAt: g.completed_at ?? undefined,
+        targetAmount: g.target_amount ?? undefined,
+        currentAmount: g.current_amount ?? undefined,
+        unit: g.unit ?? undefined,
       })),
     };
   }
@@ -219,6 +235,35 @@ export function createSupabaseRepository(): HabitRepository {
           await sb.storage.from("gallery").remove([path]);
         }
       }
+    },
+
+    async upsertGoal(goal: PairGoal) {
+      await sb.from("pair_goals").upsert({
+        id: goal.id,
+        title: goal.title,
+        description: goal.description ?? null,
+        category: goal.category,
+        target_date: goal.targetDate ?? null,
+        completed: goal.completed,
+        completed_by: goal.completedBy ?? null,
+        completed_at: goal.completedAt ?? null,
+        target_amount: goal.targetAmount ?? null,
+        current_amount: goal.currentAmount ?? null,
+        unit: goal.unit ?? null,
+      });
+    },
+
+    async deleteGoal(goalId: string) {
+      await sb.from("pair_goals").delete().eq("id", goalId);
+    },
+
+    async updateGoalProgress(goalId: string, currentAmount: number, completed?: boolean, completedBy?: UserId | "both") {
+      const updatePayload: any = { current_amount: currentAmount };
+      if (completed !== undefined) updatePayload.completed = completed;
+      if (completedBy) updatePayload.completed_by = completedBy;
+      if (completed) updatePayload.completed_at = new Date().toISOString();
+
+      await sb.from("pair_goals").update(updatePayload).eq("id", goalId);
     },
 
     subscribe(onChange) {

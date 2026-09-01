@@ -6,6 +6,7 @@ import type {
   Habit,
   MonthKey,
   Mood,
+  PairGoal,
   ReactionKind,
   UserId,
 } from "./types";
@@ -14,7 +15,7 @@ import { DEFAULT_MONTH, USERS } from "./seed";
 import { todayISO } from "./date";
 import { uid } from "./utils";
 
-const EMPTY: AppData = { habits: [], completions: [], moods: [], encouragements: [], photos: [] };
+const EMPTY: AppData = { habits: [], completions: [], moods: [], encouragements: [], photos: [], goals: [], challenges: [], unlockedBadges: {} };
 
 interface AppState {
   data: AppData;
@@ -41,6 +42,11 @@ interface AppState {
 
   addPhoto: (url: string, caption?: string) => Promise<void>;
   deletePhoto: (photoId: string) => Promise<void>;
+
+  saveGoal: (goal: PairGoal) => Promise<void>;
+  removeGoal: (goalId: string) => Promise<void>;
+  updateGoalProgress: (goalId: string, currentAmount: number) => Promise<void>;
+  toggleGoalCompleted: (goalId: string) => Promise<void>;
 
   resetDemo: () => Promise<void>;
 }
@@ -224,6 +230,84 @@ export const useApp = create<AppState>((set, get) => ({
       await getRepository().deletePhoto(photoId);
     } catch (err) {
       console.error("Failed to delete photo, rolling back", err);
+      set({ data: previous });
+    }
+  },
+
+  async saveGoal(goal) {
+    const { data } = get();
+    const previous = data;
+    const existing = (data.goals || []).filter((g) => g.id !== goal.id);
+    set({ data: { ...data, goals: [goal, ...existing] } });
+    try {
+      await getRepository().upsertGoal(goal);
+    } catch (err) {
+      console.error("Failed to save goal, rolling back", err);
+      set({ data: previous });
+    }
+  },
+
+  async removeGoal(goalId) {
+    const { data } = get();
+    const previous = data;
+    set({ data: { ...data, goals: (data.goals || []).filter((g) => g.id !== goalId) } });
+    try {
+      await getRepository().deleteGoal(goalId);
+    } catch (err) {
+      console.error("Failed to delete goal, rolling back", err);
+      set({ data: previous });
+    }
+  },
+
+  async updateGoalProgress(goalId, currentAmount) {
+    const { data, currentUserId } = get();
+    const previous = data;
+    const goal = (data.goals || []).find((g) => g.id === goalId);
+    if (!goal) return;
+
+    const completed = goal.targetAmount ? currentAmount >= goal.targetAmount : goal.completed;
+    const updatedGoals = (data.goals || []).map((g) => {
+      if (g.id !== goalId) return g;
+      return {
+        ...g,
+        currentAmount,
+        completed,
+        completedBy: completed ? currentUserId : g.completedBy,
+        completedAt: completed ? new Date().toISOString() : g.completedAt,
+      };
+    });
+
+    set({ data: { ...data, goals: updatedGoals } });
+    try {
+      await getRepository().updateGoalProgress(goalId, currentAmount, completed, completed ? currentUserId : undefined);
+    } catch (err) {
+      console.error("Failed to update goal progress, rolling back", err);
+      set({ data: previous });
+    }
+  },
+
+  async toggleGoalCompleted(goalId) {
+    const { data, currentUserId } = get();
+    const previous = data;
+    const goal = (data.goals || []).find((g) => g.id === goalId);
+    if (!goal) return;
+
+    const nextCompleted = !goal.completed;
+    const updatedGoals = (data.goals || []).map((g) => {
+      if (g.id !== goalId) return g;
+      return {
+        ...g,
+        completed: nextCompleted,
+        completedBy: nextCompleted ? currentUserId : undefined,
+        completedAt: nextCompleted ? new Date().toISOString() : undefined,
+      };
+    });
+
+    set({ data: { ...data, goals: updatedGoals } });
+    try {
+      await getRepository().updateGoalProgress(goalId, goal.currentAmount ?? 0, nextCompleted, nextCompleted ? currentUserId : undefined);
+    } catch (err) {
+      console.error("Failed to toggle goal, rolling back", err);
       set({ data: previous });
     }
   },

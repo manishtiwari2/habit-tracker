@@ -215,6 +215,34 @@ create policy members_write_photos on public.gallery_photos
   using (user_id = public.current_app_user_id())
   with check (user_id = public.current_app_user_id());
 
+-- -----------------------------------------------------------------------------
+-- Pair goals — shared bucket list & milestones.
+-- -----------------------------------------------------------------------------
+create table if not exists public.pair_goals (
+  id             text primary key default gen_random_uuid()::text,
+  title          text not null,
+  description    text,
+  category       text not null default 'lifestyle',
+  target_date    text,
+  completed      boolean not null default false,
+  completed_by   text references public.app_users (id) on delete set null,
+  completed_at   timestamptz,
+  target_amount  numeric,
+  current_amount numeric,
+  unit           text,
+  created_at     timestamptz not null default now()
+);
+
+alter table public.pair_goals enable row level security;
+
+drop policy if exists members_read_goals on public.pair_goals;
+create policy members_read_goals on public.pair_goals
+  for select using (public.is_member());
+
+drop policy if exists members_write_goals on public.pair_goals;
+create policy members_write_goals on public.pair_goals
+  for all using (public.is_member());
+
 -- =============================================================================
 -- Storage policies for 'gallery' bucket
 -- =============================================================================
@@ -261,6 +289,13 @@ begin
     where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'gallery_photos'
   ) then
     alter publication supabase_realtime add table public.gallery_photos;
+  end if;
+
+  if not exists (
+    select 1 from pg_publication_tables 
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'pair_goals'
+  ) then
+    alter publication supabase_realtime add table public.pair_goals;
   end if;
 end $$;
 

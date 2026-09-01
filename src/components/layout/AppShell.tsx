@@ -1,4 +1,4 @@
-import { CalendarRange, Flame, Image, LayoutGrid, ListChecks, LogOut, Moon, Sun, Users2 } from "lucide-react";
+import { CalendarRange, Flame, Image, LayoutGrid, ListChecks, LogOut, Moon, Sun, Trophy, Users2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { ROUTES, type Route } from "@/lib/useRoute";
 import { useTheme } from "@/lib/useTheme";
@@ -16,6 +16,7 @@ const NAV: Record<Route, { label: string; short: string; icon: LucideIcon }> = {
   progress: { label: "Progress", short: "Progress", icon: Flame },
   together: { label: "Together", short: "Together", icon: Users2 },
   gallery: { label: "Gallery", short: "Gallery", icon: Image },
+  goals: { label: "Goals", short: "Goals", icon: Trophy },
 };
 
 export function AppShell({
@@ -198,7 +199,7 @@ export function AppShell({
       {/* Mobile bottom bar — thumb-reachable, the primary nav on phones     */}
       {/* ---------------------------------------------------------------- */}
       <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/92 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden">
-        <div className="grid grid-cols-6">
+        <div className="grid grid-cols-7">
           {ROUTES.map((r) => {
             const { short, icon: Icon } = NAV[r];
             const active = route === r;

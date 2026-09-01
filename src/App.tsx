@@ -13,6 +13,7 @@ import { Habits } from "@/pages/Habits";
 const Progress = lazy(() => import("@/pages/Progress").then((m) => ({ default: m.Progress })));
 const Together = lazy(() => import("@/pages/Together").then((m) => ({ default: m.Together })));
 const Gallery = lazy(() => import("@/pages/Gallery").then((m) => ({ default: m.Gallery })));
+const Goals = lazy(() => import("@/pages/Goals").then((m) => ({ default: m.Goals })));
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 function Loading({ label }: { label?: string }) {
@@ -75,9 +76,13 @@ export default function App() {
           <Suspense fallback={<Loading />}>
             <Together />
           </Suspense>
-        ) : (
+        ) : route === "gallery" ? (
           <Suspense fallback={<Loading />}>
             <Gallery />
+          </Suspense>
+        ) : (
+          <Suspense fallback={<Loading />}>
+            <Goals />
           </Suspense>
         )}
       </AppShell>
