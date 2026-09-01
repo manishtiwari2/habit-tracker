@@ -231,12 +231,38 @@ create policy "Allow members gallery delete" on storage.objects
   for delete using (bucket_id = 'gallery');
 
 -- =============================================================================
--- Realtime
+-- Realtime (idempotent addition)
 -- =============================================================================
-alter publication supabase_realtime add table public.habit_completions;
-alter publication supabase_realtime add table public.habits;
-alter publication supabase_realtime add table public.encouragements;
-alter publication supabase_realtime add table public.gallery_photos;
+do $$
+begin
+  if not exists (
+    select 1 from pg_publication_tables 
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'habit_completions'
+  ) then
+    alter publication supabase_realtime add table public.habit_completions;
+  end if;
+
+  if not exists (
+    select 1 from pg_publication_tables 
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'habits'
+  ) then
+    alter publication supabase_realtime add table public.habits;
+  end if;
+
+  if not exists (
+    select 1 from pg_publication_tables 
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'encouragements'
+  ) then
+    alter publication supabase_realtime add table public.encouragements;
+  end if;
+
+  if not exists (
+    select 1 from pg_publication_tables 
+    where pubname = 'supabase_realtime' and schemaname = 'public' and tablename = 'gallery_photos'
+  ) then
+    alter publication supabase_realtime add table public.gallery_photos;
+  end if;
+end $$;
 
 -- =============================================================================
 -- Seed the two accounts
