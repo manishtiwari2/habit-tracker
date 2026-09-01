@@ -171,22 +171,20 @@ export function Gallery() {
       <div className="flex items-center gap-2 border-b border-border pb-3">
         <button
           onClick={() => setFilter("all")}
-          className={`rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-all ${
-            filter === "all"
+          className={`rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-all ${filter === "all"
               ? "bg-primary text-primary-foreground font-semibold"
               : "bg-secondary text-muted-foreground hover:text-foreground"
-          }`}
+            }`}
         >
           All Photos ({photos.length})
         </button>
 
         <button
           onClick={() => setFilter("manish")}
-          className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-all ${
-            filter === "manish"
+          className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-all ${filter === "manish"
               ? "bg-primary text-primary-foreground font-semibold"
               : "bg-secondary text-muted-foreground hover:text-foreground"
-          }`}
+            }`}
         >
           <span className="size-2 rounded-full bg-[hsl(var(--u-manish))]" />
           Manish ({manishCount})
@@ -194,11 +192,10 @@ export function Gallery() {
 
         <button
           onClick={() => setFilter("anuradha")}
-          className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-all ${
-            filter === "anuradha"
+          className={`flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12.5px] font-medium transition-all ${filter === "anuradha"
               ? "bg-primary text-primary-foreground font-semibold"
               : "bg-secondary text-muted-foreground hover:text-foreground"
-          }`}
+            }`}
         >
           <span className="size-2 rounded-full bg-[hsl(var(--u-anuradha))]" />
           Anuradha ({anuradhaCount})
@@ -417,3 +414,4 @@ export function Gallery() {
     </div>
   );
 }
+

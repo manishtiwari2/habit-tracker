@@ -158,51 +158,67 @@ export function createSupabaseRepository(): HabitRepository {
     async addPhoto(photo: GalleryPhoto) {
       let finalUrl = photo.url;
 
-      // If url is base64 data, attempt to upload to Supabase Storage bucket 'gallery'
+      // Upload base64 image data to Supabase Storage bucket 'gallery'
       if (photo.url.startsWith("data:image/")) {
         try {
-          const match = photo.url.match(/^data:(image\/\w+);base64,(.+)$/);
-          if (match) {
-            const mimeType = match[1];
-            const base64Data = match[2];
-            const ext = mimeType.split("/")[1] || "jpeg";
-            const filePath = `${photo.userId}/${photo.id}.${ext}`;
+          const parts = photo.url.split(",");
+          const mimeMatch = parts[0].match(/:(.*?);/);
+          const mimeType = mimeMatch ? mimeMatch[1] : "image/jpeg";
+          const bstr = atob(parts[1]);
+          let n = bstr.length;
+          const u8arr = new Uint8Array(n);
+          while (n--) {
+            u8arr[n] = bstr.charCodeAt(n);
+          }
+          const blob = new Blob([u8arr], { type: mimeType });
+          const ext = mimeType.split("/")[1] || "jpeg";
+          const filePath = `${photo.userId}/${photo.id}.${ext}`;
 
-            // Convert base64 string to Uint8Array
-            const byteCharacters = atob(base64Data);
-            const byteNumbers = new Array(byteCharacters.length);
-            for (let i = 0; i < byteCharacters.length; i++) {
-              byteNumbers[i] = byteCharacters.charCodeAt(i);
-            }
-            const byteArray = new Uint8Array(byteNumbers);
+          const { data: uploadData, error: uploadErr } = await sb.storage
+            .from("gallery")
+            .upload(filePath, blob, { contentType: mimeType, upsert: true });
 
-            const { data: uploadData, error: uploadErr } = await sb.storage
-              .from("gallery")
-              .upload(filePath, byteArray, { contentType: mimeType, upsert: true });
-
-            if (!uploadErr && uploadData) {
-              const { data: publicUrlData } = sb.storage.from("gallery").getPublicUrl(filePath);
-              if (publicUrlData?.publicUrl) {
-                finalUrl = publicUrlData.publicUrl;
-              }
+          if (uploadErr) {
+            console.warn("Supabase Storage upload warning:", uploadErr.message);
+          } else if (uploadData) {
+            const { data: publicUrlData } = sb.storage.from("gallery").getPublicUrl(filePath);
+            if (publicUrlData?.publicUrl) {
+              finalUrl = publicUrlData.publicUrl;
             }
           }
-        } catch {
-          /* Fall back to storing data URL directly in Postgres column */
+        } catch (err) {
+          console.warn("Failed to upload image blob to Supabase storage, saving URL", err);
         }
       }
 
-      await sb.from("gallery_photos").insert({
+      const { error: dbErr } = await sb.from("gallery_photos").insert({
         id: photo.id,
         user_id: photo.userId,
         url: finalUrl,
         caption: photo.caption ?? null,
         created_at: photo.createdAt,
       });
+
+      if (dbErr) {
+        console.error("Failed to insert photo record to gallery_photos table:", dbErr.message);
+      }
     },
 
     async deletePhoto(photoId: string) {
+      const { data } = await sb
+        .from("gallery_photos")
+        .select("url, user_id")
+        .eq("id", photoId)
+        .maybeSingle();
+
       await sb.from("gallery_photos").delete().eq("id", photoId);
+
+      if (data?.url && data.url.includes("/storage/v1/object/public/gallery/")) {
+        const path = data.url.split("/storage/v1/object/public/gallery/")[1];
+        if (path) {
+          await sb.storage.from("gallery").remove([path]);
+        }
+      }
     },
 
     subscribe(onChange) {

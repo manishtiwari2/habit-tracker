@@ -200,7 +200,7 @@ create index if not exists gallery_photos_created_idx
   on public.gallery_photos (created_at desc);
 
 -- =============================================================================
--- Row-level security
+-- Row-level security for database tables
 -- =============================================================================
 
 alter table public.gallery_photos enable row level security;
@@ -214,6 +214,21 @@ create policy members_write_photos on public.gallery_photos
   for all
   using (user_id = public.current_app_user_id())
   with check (user_id = public.current_app_user_id());
+
+-- =============================================================================
+-- Storage policies for 'gallery' bucket
+-- =============================================================================
+drop policy if exists "Allow public gallery view" on storage.objects;
+create policy "Allow public gallery view" on storage.objects
+  for select using (bucket_id = 'gallery');
+
+drop policy if exists "Allow members gallery upload" on storage.objects;
+create policy "Allow members gallery upload" on storage.objects
+  for insert with check (bucket_id = 'gallery');
+
+drop policy if exists "Allow members gallery delete" on storage.objects;
+create policy "Allow members gallery delete" on storage.objects
+  for delete using (bucket_id = 'gallery');
 
 -- =============================================================================
 -- Realtime
