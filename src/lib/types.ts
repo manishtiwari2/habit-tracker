@@ -86,6 +86,7 @@ export interface Encouragement {
   createdAt: string;
   /** Optional anchor: the habit or milestone being celebrated. */
   habitId?: string;
+  read?: boolean;
 }
 
 /** Everything the app persists, per store snapshot. */

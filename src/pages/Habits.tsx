@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Flame, Pencil, Plus } from "lucide-react";
+import { ArrowDown, ArrowUp, Flame, Pencil, Plus } from "lucide-react";
 import type { Habit } from "@/lib/types";
 import { useApp } from "@/lib/store";
 import { allHabits, completionSet, currentStreak, habitStatsForMonth } from "@/lib/stats";
@@ -24,6 +24,7 @@ export function Habits() {
   const currentUserId = useApp((s) => s.currentUserId);
   const month = useApp((s) => s.month);
   const saveHabit = useApp((s) => s.saveHabit);
+  const reorderHabits = useApp((s) => s.reorderHabits);
 
   const [editing, setEditing] = useState<Habit | undefined>();
   const [open, setOpen] = useState(false);
@@ -40,6 +41,19 @@ export function Habits() {
 
   const active = rows.filter((r) => r.habit.active);
   const paused = rows.filter((r) => !r.habit.active);
+
+  const moveHabit = (habit: Habit, direction: "up" | "down") => {
+    const list = active.map((r) => r.habit);
+    const idx = list.findIndex((h) => h.id === habit.id);
+    if (idx < 0) return;
+    const targetIdx = direction === "up" ? idx - 1 : idx + 1;
+    if (targetIdx < 0 || targetIdx >= list.length) return;
+
+    const nextList = [...list];
+    const [moved] = nextList.splice(idx, 1);
+    nextList.splice(targetIdx, 0, moved);
+    void reorderHabits(nextList);
+  };
 
   const openNew = () => {
     setEditing(undefined);
@@ -102,7 +116,31 @@ export function Habits() {
           </p>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1">
+          {habit.active ? (
+            <>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Move habit up"
+                disabled={active.findIndex((r) => r.habit.id === habit.id) === 0}
+                onClick={() => moveHabit(habit, "up")}
+              >
+                <ArrowUp className="size-3.5" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label="Move habit down"
+                disabled={
+                  active.findIndex((r) => r.habit.id === habit.id) === active.length - 1
+                }
+                onClick={() => moveHabit(habit, "down")}
+              >
+                <ArrowDown className="size-3.5" />
+              </Button>
+            </>
+          ) : null}
           <Switch
             checked={habit.active}
             aria-label={habit.active ? "Pause habit" : "Resume habit"}

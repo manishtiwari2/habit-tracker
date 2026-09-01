@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   CartesianGrid,
   Line,
@@ -151,6 +151,17 @@ export function Together() {
   const encourage = useApp((s) => s.encourage);
   const t = useChartTheme();
   const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    const unread = data.encouragements.some(
+      (e) => e.toUserId === currentUserId && e.read === false,
+    );
+    if (unread) {
+      data.encouragements.forEach((e) => {
+        if (e.toUserId === currentUserId) e.read = true;
+      });
+    }
+  }, [data.encouragements, currentUserId]);
 
   const me = USERS[currentUserId];
   const partner = USERS[currentUserId === "manish" ? "anuradha" : "manish"];

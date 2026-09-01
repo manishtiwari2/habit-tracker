@@ -19,6 +19,7 @@ import {
   dailySeries,
   monthComparison,
   monthSummary,
+  isScheduled,
 } from "@/lib/stats";
 import { dayNumber, lastNDays, monthShort, sameMonth, shiftMonth } from "@/lib/date";
 import { categoryHue, categoryLabel } from "@/lib/categories";
@@ -75,9 +76,9 @@ export function Progress() {
     const delta = Math.round(avg(recent) - avg(prior));
 
     const dayPct = (iso: string) => {
-      const habits = summary.perHabit.map((s) => s.habit);
-      if (!habits.length) return 0;
-      return habits.filter((h) => set.has(`${h.id}|${iso}`)).length / habits.length;
+      const scheduled = summary.perHabit.map((s) => s.habit).filter((h) => isScheduled(h, iso));
+      if (!scheduled.length) return 0;
+      return scheduled.filter((h) => set.has(`${h.id}|${iso}`)).length / scheduled.length;
     };
 
     return {

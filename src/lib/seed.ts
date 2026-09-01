@@ -1,5 +1,5 @@
 import type { AppData, Completion, Habit, MoodLog, User, UserId } from "./types";
-import { lastNDays, monthKeyOf, todayISO } from "./date";
+import { dayOfWeek, lastNDays, monthKeyOf, todayISO } from "./date";
 
 export const USERS: Record<UserId, User> = {
   manish: {
@@ -280,7 +280,7 @@ function buildHabits(userId: UserId, defs: SeedHabit[]): Habit[] {
     ...rest,
     id: `${userId}-h${i + 1}`,
     userId,
-    createdAt: new Date(2026, 5, 1).toISOString(),
+    createdAt: "2026-06-01T00:00:00.000Z",
   }));
 }
 
@@ -300,7 +300,7 @@ function buildCompletions(userId: UserId, habits: Habit[], defs: SeedHabit[]): C
     days.forEach((date, di) => {
       // Skip days the habit is not scheduled for.
       if (habit.frequency.kind === "weekly") {
-        const dow = new Date(date + "T00:00:00").getDay();
+        const dow = dayOfWeek(date);
         if (!habit.frequency.daysOfWeek.includes(dow)) return;
       }
       // Ramp: earlier weeks are weaker, recent weeks stronger.

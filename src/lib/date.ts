@@ -28,7 +28,7 @@ export function toISODate(d: Date): string {
 
 export function fromISODate(iso: string): Date {
   const [y, m, d] = iso.split("-").map(Number);
-  return new Date(y, m - 1, d);
+  return new Date(y, m - 1, d, 12, 0, 0);
 }
 
 export function todayISO(): string {

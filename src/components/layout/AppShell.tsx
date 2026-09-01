@@ -36,6 +36,10 @@ export function AppShell({
   // switcher is how you look at both sides of a single-device demo.
   const authed = isSupabaseConfigured();
   const me = USERS[currentUserId];
+  const encouragements = useApp((s) => s.data.encouragements);
+  const hasUnreadTogether = encouragements.some(
+    (e) => e.toUserId === currentUserId && e.read === false,
+  );
 
   return (
     <div className="min-h-dvh bg-background">
@@ -57,20 +61,24 @@ export function AppShell({
           {ROUTES.map((r) => {
             const { label, icon: Icon } = NAV[r];
             const active = route === r;
+            const hasUnread = r === "together" && hasUnreadTogether;
             return (
               <button
                 key={r}
                 onClick={() => navigate(r)}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors focus-ring",
+                  "relative flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors focus-ring",
                   active
                     ? "bg-secondary text-foreground"
                     : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
                 )}
               >
                 <Icon className={cn("size-[17px]", active && "text-primary")} />
-                {label}
+                <span className="flex-1 text-left">{label}</span>
+                {hasUnread ? (
+                  <span className="size-2 rounded-full bg-primary" aria-label="Unread message" />
+                ) : null}
               </button>
             );
           })}
@@ -193,17 +201,23 @@ export function AppShell({
           {ROUTES.map((r) => {
             const { short, icon: Icon } = NAV[r];
             const active = route === r;
+            const hasUnread = r === "together" && hasUnreadTogether;
             return (
               <button
                 key={r}
                 onClick={() => navigate(r)}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "flex flex-col items-center gap-1 py-2.5 text-[10px] font-medium transition-colors",
+                  "relative flex flex-col items-center gap-1 py-2.5 text-[10px] font-medium transition-colors",
                   active ? "text-primary" : "text-muted-foreground",
                 )}
               >
-                <Icon className="size-[19px]" />
+                <div className="relative">
+                  <Icon className="size-[19px]" />
+                  {hasUnread ? (
+                    <span className="absolute -right-1 -top-0.5 size-2 rounded-full bg-primary" />
+                  ) : null}
+                </div>
                 {short}
               </button>
             );

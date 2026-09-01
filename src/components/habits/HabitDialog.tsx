@@ -89,7 +89,9 @@ export function HabitDialog({
         ? { kind: "custom", timesPerMonth: form.targetDays }
         : { kind: "daily" };
 
-  const canSave = form.name.trim().length > 0;
+  const canSave =
+    form.name.trim().length > 0 &&
+    (form.kind !== "weekly" || form.daysOfWeek.length > 0);
 
   const onSave = () => {
     if (!canSave) return;
@@ -231,6 +233,9 @@ export function HabitDialog({
                   );
                 })}
               </div>
+              {form.daysOfWeek.length === 0 ? (
+                <p className="mt-1 text-[12px] text-destructive">Please select at least one day.</p>
+              ) : null}
             </Field>
           ) : null}
 

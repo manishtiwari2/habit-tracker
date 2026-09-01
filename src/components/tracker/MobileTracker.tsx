@@ -57,10 +57,18 @@ export function MobileTracker({
     const strip = stripRef.current;
     const chip = activeRef.current;
     if (!strip || !chip) return;
-    strip.scrollTo({
-      left: chip.offsetLeft - strip.clientWidth / 2 + chip.clientWidth / 2,
-      behavior: "smooth",
-    });
+    const chipLeft = chip.offsetLeft;
+    const chipRight = chipLeft + chip.clientWidth;
+    const visibleLeft = strip.scrollLeft;
+    const visibleRight = visibleLeft + strip.clientWidth;
+
+    // Only auto-scroll if the selected chip is outside or near the viewport edges
+    if (chipLeft < visibleLeft + 30 || chipRight > visibleRight - 30) {
+      strip.scrollTo({
+        left: chipLeft - strip.clientWidth / 2 + chip.clientWidth / 2,
+        behavior: "smooth",
+      });
+    }
   }, [focusDate, month.month, month.year]);
 
   const scheduled = stats.filter((s) => isScheduled(s.habit, focusDate));

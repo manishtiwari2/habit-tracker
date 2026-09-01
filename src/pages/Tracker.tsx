@@ -1,9 +1,9 @@
 import { useMemo, useState } from "react";
 import { Flame, Plus, Target } from "lucide-react";
 import { useApp } from "@/lib/store";
-import { completionSet, monthComparison, monthSummary, activeHabits } from "@/lib/stats";
+import { completionSet, monthComparison, monthSummary, activeHabits, isScheduled } from "@/lib/stats";
 import { monthDays, monthLabel, monthShort, sameMonth, shiftMonth, isFuture } from "@/lib/date";
-import type { Habit } from "@/lib/types";
+import type { Habit, MonthKey } from "@/lib/types";
 import { Card, CardContent, CardLabel } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Meter } from "@/components/common/Meter";
@@ -24,6 +24,12 @@ export function Tracker() {
   const setDay = useApp((s) => s.setDay);
 
   const [adding, setAdding] = useState(false);
+
+  const handleMonthChange = (nextMonth: MonthKey) => {
+    setMonth(nextMonth);
+    const nextDays = monthDays(nextMonth);
+    setFocusDate(nextDays[0]);
+  };
 
   const view = useMemo(() => {
     const summary = monthSummary(data, currentUserId, month);
@@ -53,9 +59,9 @@ export function Tracker() {
   const effectiveFocus = days.includes(focusDate) ? focusDate : days[0];
 
   const dayPct = (date: string) => {
-    const scheduled = habits.length;
-    if (!scheduled) return 0;
-    return habits.filter((h) => isDone(h.id, date)).length / scheduled;
+    const scheduled = habits.filter((h) => isScheduled(h, date));
+    if (!scheduled.length) return 0;
+    return scheduled.filter((h) => isDone(h.id, date)).length / scheduled.length;
   };
 
   return (
@@ -71,7 +77,7 @@ export function Tracker() {
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <MonthSelector month={month} onChange={setMonth} />
+          <MonthSelector month={month} onChange={handleMonthChange} />
           <Button size="sm" onClick={() => setAdding(true)}>
             <Plus /> Habit
           </Button>
@@ -132,7 +138,7 @@ export function Tracker() {
           return (
             <button
               key={`${m.key.year}-${m.key.month}`}
-              onClick={() => setMonth(m.key)}
+              onClick={() => handleMonthChange(m.key)}
               className={cn(
                 "rounded-2xl border p-4 text-left transition-all focus-ring",
                 active

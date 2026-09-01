@@ -44,13 +44,14 @@ export function allHabits(data: AppData, userId: UserId): Habit[] {
 export function currentStreak(habit: Habit, set: Set<string>, endISO = todayISO()): number {
   let streak = 0;
   const cursor = fromISODate(endISO);
+  const createdISO = (habit.createdAt || "").slice(0, 10);
 
   // Grace: if today isn't ticked yet, measure the run ending yesterday.
   if (!isDone(set, habit.id, endISO)) cursor.setDate(cursor.getDate() - 1);
 
   for (let guard = 0; guard < 3650; guard++) {
     const iso = toISODate(cursor);
-    if (iso < habit.createdAt.slice(0, 10)) break;
+    if (createdISO && iso < createdISO) break;
     if (isScheduled(habit, iso)) {
       if (!isDone(set, habit.id, iso)) break;
       streak++;
@@ -61,10 +62,13 @@ export function currentStreak(habit: Habit, set: Set<string>, endISO = todayISO(
 }
 
 export function longestStreak(habit: Habit, completions: Completion[]): number {
-  const dates = completions
-    .filter((c) => c.habitId === habit.id)
-    .map((c) => c.date)
-    .sort();
+  const dates = Array.from(
+    new Set(
+      completions
+        .filter((c) => c.habitId === habit.id && !isFuture(c.date))
+        .map((c) => c.date),
+    ),
+  ).sort();
   if (!dates.length) return 0;
 
   const set = new Set(dates);
@@ -85,7 +89,8 @@ export function longestStreak(habit: Habit, completions: Completion[]): number {
     }
     cursor.setDate(cursor.getDate() + 1);
   }
-  return best;
+  const fullSet = completionSet(completions);
+  return Math.max(best, currentStreak(habit, fullSet));
 }
 
 /** Per-habit numbers for one month, mirroring the sheet's habit rows. */
@@ -97,7 +102,11 @@ export function habitStatsForMonth(
   const days = monthDays(key);
   const set = completionSet(completions);
   const done = days.filter((d) => isDone(set, habit.id, d)).length;
-  const target = Math.min(habit.targetDays, days.filter((d) => isScheduled(habit, d)).length);
+  const scheduledCount = days.filter((d) => isScheduled(habit, d)).length;
+  const target =
+    habit.frequency.kind === "custom"
+      ? Math.min(habit.targetDays, scheduledCount)
+      : scheduledCount;
 
   return {
     habit,

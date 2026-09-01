@@ -96,7 +96,7 @@ export function createSupabaseRepository(): HabitRepository {
           .from("habit_completions")
           .upsert({ habit_id: habitId, user_id: userId, date }, { onConflict: "habit_id,date" });
       } else {
-        await sb.from("habit_completions").delete().match({ habit_id: habitId, date });
+        await sb.from("habit_completions").delete().match({ habit_id: habitId, date, user_id: userId });
       }
     },
 
@@ -110,7 +110,7 @@ export function createSupabaseRepository(): HabitRepository {
             { onConflict: "habit_id,date" },
           );
       } else {
-        await sb.from("habit_completions").delete().in("habit_id", habitIds).eq("date", date);
+        await sb.from("habit_completions").delete().in("habit_id", habitIds).eq("date", date).eq("user_id", userId);
       }
     },
 
@@ -146,16 +146,21 @@ export function createSupabaseRepository(): HabitRepository {
     },
 
     subscribe(onChange) {
-      // One channel covering every table — a change from either partner
-      // triggers a refetch, which is cheap at this data size.
+      let timeoutId: ReturnType<typeof setTimeout> | null = null;
+      const debouncedLoad = () => {
+        if (timeoutId) clearTimeout(timeoutId);
+        timeoutId = setTimeout(() => {
+          void load().then(onChange);
+        }, 300);
+      };
+
       const channel = sb
         .channel("habit-os-sync")
-        .on("postgres_changes", { event: "*", schema: "public" }, () => {
-          void load().then(onChange);
-        })
+        .on("postgres_changes", { event: "*", schema: "public" }, debouncedLoad)
         .subscribe();
 
       return () => {
+        if (timeoutId) clearTimeout(timeoutId);
         void sb.removeChannel(channel);
       };
     },

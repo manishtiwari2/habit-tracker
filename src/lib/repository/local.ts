@@ -32,8 +32,8 @@ function read(): AppData | null {
 function write(data: AppData): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(data));
-  } catch {
-    /* storage unavailable — session stays in memory */
+  } catch (err) {
+    console.warn("Habit OS: Local storage write failed (session remains in-memory).", err);
   }
 }
 

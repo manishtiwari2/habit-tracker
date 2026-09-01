@@ -33,6 +33,7 @@ interface AppState {
 
   saveHabit: (habit: Habit) => Promise<void>;
   removeHabit: (habitId: string) => Promise<void>;
+  reorderHabits: (habits: Habit[]) => Promise<void>;
 
   logMood: (date: string, mood: Mood) => Promise<void>;
   encourage: (to: UserId, kind: ReactionKind, message: string) => Promise<void>;
@@ -61,6 +62,7 @@ export const useApp = create<AppState>((set, get) => ({
 
   async toggle(habitId, date) {
     const { data, currentUserId } = get();
+    const previous = data;
     const key = `${habitId}|${date}`;
     const exists = data.completions.some(
       (c) => `${c.habitId}|${c.date}` === key && c.userId === currentUserId,
@@ -74,11 +76,17 @@ export const useApp = create<AppState>((set, get) => ({
       : [...data.completions, { habitId, userId: currentUserId, date }];
     set({ data: { ...data, completions } });
 
-    await getRepository().toggleCompletion(currentUserId, habitId, date, !exists);
+    try {
+      await getRepository().toggleCompletion(currentUserId, habitId, date, !exists);
+    } catch (err) {
+      console.error("Failed to toggle completion, rolling back", err);
+      set({ data: previous });
+    }
   },
 
   async setDay(habitIds, date, next) {
     const { data, currentUserId } = get();
+    const previous = data;
     const ids = new Set(habitIds);
     const without = data.completions.filter(
       (c) => !(ids.has(c.habitId) && c.date === date && c.userId === currentUserId),
@@ -88,11 +96,17 @@ export const useApp = create<AppState>((set, get) => ({
       : without;
 
     set({ data: { ...data, completions } });
-    await getRepository().setDayCompletions(currentUserId, habitIds, date, next);
+    try {
+      await getRepository().setDayCompletions(currentUserId, habitIds, date, next);
+    } catch (err) {
+      console.error("Failed to set day completions, rolling back", err);
+      set({ data: previous });
+    }
   },
 
   async saveHabit(habit) {
     const { data } = get();
+    const previous = data;
     const exists = data.habits.some((h) => h.id === habit.id);
     set({
       data: {
@@ -102,11 +116,17 @@ export const useApp = create<AppState>((set, get) => ({
           : [...data.habits, habit],
       },
     });
-    await getRepository().upsertHabit(habit);
+    try {
+      await getRepository().upsertHabit(habit);
+    } catch (err) {
+      console.error("Failed to save habit, rolling back", err);
+      set({ data: previous });
+    }
   },
 
   async removeHabit(habitId) {
     const { data } = get();
+    const previous = data;
     set({
       data: {
         ...data,
@@ -114,18 +134,47 @@ export const useApp = create<AppState>((set, get) => ({
         completions: data.completions.filter((c) => c.habitId !== habitId),
       },
     });
-    await getRepository().deleteHabit(habitId);
+    try {
+      await getRepository().deleteHabit(habitId);
+    } catch (err) {
+      console.error("Failed to remove habit, rolling back", err);
+      set({ data: previous });
+    }
+  },
+
+  async reorderHabits(habits) {
+    const { data } = get();
+    const previous = data;
+    const orderMap = new Map(habits.map((h, i) => [h.id, i]));
+    const updated = data.habits.map((h) =>
+      orderMap.has(h.id) ? { ...h, sortOrder: orderMap.get(h.id)! } : h,
+    );
+    set({ data: { ...data, habits: updated } });
+    try {
+      await getRepository().reorderHabits(habits);
+    } catch (err) {
+      console.error("Failed to reorder habits, rolling back", err);
+      set({ data: previous });
+    }
   },
 
   async logMood(date, mood) {
     const { data, currentUserId } = get();
+    const previous = data;
     const without = data.moods.filter((m) => !(m.userId === currentUserId && m.date === date));
     set({ data: { ...data, moods: [...without, { userId: currentUserId, date, mood }] } });
-    await getRepository().setMood(currentUserId, date, mood);
+    try {
+      await getRepository().setMood(currentUserId, date, mood);
+    } catch (err) {
+      console.error("Failed to log mood, rolling back", err);
+      set({ data: previous });
+    }
   },
 
   async encourage(to, kind, message) {
     const { data, currentUserId } = get();
+    if (to === currentUserId) return;
+    const previous = data;
     const e: Encouragement = {
       id: uid("enc"),
       fromUserId: currentUserId,
@@ -133,14 +182,24 @@ export const useApp = create<AppState>((set, get) => ({
       kind,
       message,
       createdAt: new Date().toISOString(),
+      read: false,
     };
     set({ data: { ...data, encouragements: [e, ...data.encouragements] } });
-    await getRepository().addEncouragement(e);
+    try {
+      await getRepository().addEncouragement(e);
+    } catch (err) {
+      console.error("Failed to send encouragement, rolling back", err);
+      set({ data: previous });
+    }
   },
 
   async resetDemo() {
-    const data = await getRepository().reset();
-    set({ data });
+    try {
+      const data = await getRepository().reset();
+      set({ data });
+    } catch (err) {
+      console.error("Failed to reset demo data", err);
+    }
   },
 }));
 
