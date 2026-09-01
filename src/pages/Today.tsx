@@ -30,6 +30,7 @@ import { ProgressRing } from "@/components/common/ProgressRing";
 import { Meter } from "@/components/common/Meter";
 import { Avatar } from "@/components/common/Avatar";
 import { HabitCheckRow } from "@/components/today/HabitCheckRow";
+import { TodayTasksCard } from "@/components/today/TodayTasksCard";
 import type { Route } from "@/lib/useRoute";
 import { pct } from "@/lib/utils";
 
@@ -180,6 +181,11 @@ export function Today({ navigate }: { navigate: (r: Route) => void }) {
           </CardContent>
         </Card>
       </div>
+
+      {/* ---------------------------------------------------------------- */}
+      {/* Today's Dynamic Tasks & To-Dos                                    */}
+      {/* ---------------------------------------------------------------- */}
+      <TodayTasksCard userId={currentUserId} />
 
       {/* ---------------------------------------------------------------- */}
       {/* Numbers                                                           */}
