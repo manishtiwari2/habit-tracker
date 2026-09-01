@@ -1,9 +1,11 @@
-import { CalendarRange, Flame, LayoutGrid, ListChecks, Moon, Sun, Users2 } from "lucide-react";
+import { CalendarRange, Flame, LayoutGrid, ListChecks, LogOut, Moon, Sun, Users2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { ROUTES, type Route } from "@/lib/useRoute";
 import { useTheme } from "@/lib/useTheme";
 import { useApp } from "@/lib/store";
-import { USER_LIST } from "@/lib/seed";
+import { USERS, USER_LIST } from "@/lib/seed";
+import { useAuth } from "@/lib/auth";
+import { isSupabaseConfigured } from "@/lib/supabaseClient";
 import { Avatar } from "@/components/common/Avatar";
 import { cn } from "@/lib/utils";
 
@@ -27,6 +29,13 @@ export function AppShell({
   const [theme, toggleTheme] = useTheme();
   const currentUserId = useApp((s) => s.currentUserId);
   const setUser = useApp((s) => s.setUser);
+  const signOut = useAuth((s) => s.signOut);
+
+  // Signed in against Supabase you are one fixed person and cannot act as the
+  // other — the database would reject the write anyway. Without a backend the
+  // switcher is how you look at both sides of a single-device demo.
+  const authed = isSupabaseConfigured();
+  const me = USERS[currentUserId];
 
   return (
     <div className="min-h-dvh bg-background">
@@ -68,24 +77,40 @@ export function AppShell({
         </nav>
 
         <div className="mt-auto space-y-3">
-          <div className="rounded-xl border border-border p-2">
-            <div className="px-1.5 pb-2 pt-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
-              Viewing as
-            </div>
-            {USER_LIST.map((u) => (
+          {authed ? (
+            <div className="rounded-xl border border-border p-2">
+              <div className="flex items-center gap-2.5 rounded-lg px-2 py-2">
+                <Avatar user={me} size={26} />
+                <span className="min-w-0 flex-1 truncate text-sm font-medium">{me.shortName}</span>
+              </div>
               <button
-                key={u.id}
-                onClick={() => setUser(u.id)}
-                className={cn(
-                  "flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm transition-colors focus-ring",
-                  currentUserId === u.id ? "bg-secondary font-medium" : "hover:bg-accent/60",
-                )}
+                onClick={() => void signOut()}
+                className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-ring"
               >
-                <Avatar user={u} size={26} />
-                <span className="truncate">{u.shortName}</span>
+                <LogOut className="size-[15px]" />
+                Sign out
               </button>
-            ))}
-          </div>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-border p-2">
+              <div className="px-1.5 pb-2 pt-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
+                Viewing as
+              </div>
+              {USER_LIST.map((u) => (
+                <button
+                  key={u.id}
+                  onClick={() => setUser(u.id)}
+                  className={cn(
+                    "flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm transition-colors focus-ring",
+                    currentUserId === u.id ? "bg-secondary font-medium" : "hover:bg-accent/60",
+                  )}
+                >
+                  <Avatar user={u} size={26} />
+                  <span className="truncate">{u.shortName}</span>
+                </button>
+              ))}
+            </div>
+          )}
 
           <button
             onClick={toggleTheme}
@@ -117,23 +142,36 @@ export function AppShell({
             >
               {theme === "dark" ? <Moon className="size-[17px]" /> : <Sun className="size-[17px]" />}
             </button>
-            {/* Two users only, so a straight toggle beats a dropdown. */}
-            <div className="flex items-center gap-1 rounded-full bg-secondary p-1">
-              {USER_LIST.map((u) => (
+            {authed ? (
+              <>
+                <Avatar user={me} size={28} />
                 <button
-                  key={u.id}
-                  onClick={() => setUser(u.id)}
-                  aria-label={`View as ${u.name}`}
-                  aria-pressed={currentUserId === u.id}
-                  className={cn(
-                    "rounded-full transition-opacity focus-ring",
-                    currentUserId === u.id ? "opacity-100" : "opacity-35",
-                  )}
+                  onClick={() => void signOut()}
+                  aria-label="Sign out"
+                  className="grid size-9 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent focus-ring"
                 >
-                  <Avatar user={u} size={26} />
+                  <LogOut className="size-[17px]" />
                 </button>
-              ))}
-            </div>
+              </>
+            ) : (
+              /* Two users only, so a straight toggle beats a dropdown. */
+              <div className="flex items-center gap-1 rounded-full bg-secondary p-1">
+                {USER_LIST.map((u) => (
+                  <button
+                    key={u.id}
+                    onClick={() => setUser(u.id)}
+                    aria-label={`View as ${u.name}`}
+                    aria-pressed={currentUserId === u.id}
+                    className={cn(
+                      "rounded-full transition-opacity focus-ring",
+                      currentUserId === u.id ? "opacity-100" : "opacity-35",
+                    )}
+                  >
+                    <Avatar user={u} size={26} />
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       </header>

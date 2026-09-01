@@ -1,5 +1,7 @@
 import { Suspense, lazy, useEffect } from "react";
 import { useApp } from "@/lib/store";
+import { useAuth } from "@/lib/auth";
+import { SignIn, Unprovisioned } from "@/pages/SignIn";
 import { useRoute } from "@/lib/useRoute";
 import { AppShell } from "@/components/layout/AppShell";
 import { Today } from "@/pages/Today";
@@ -27,10 +29,31 @@ export default function App() {
   const [route, navigate] = useRoute();
   const ready = useApp((s) => s.ready);
   const init = useApp((s) => s.init);
+  const setUser = useApp((s) => s.setUser);
+
+  const authStatus = useAuth((s) => s.status);
+  const authUserId = useAuth((s) => s.userId);
+  const initAuth = useAuth((s) => s.init);
 
   useEffect(() => {
-    void init();
-  }, [init]);
+    void initAuth();
+  }, [initAuth]);
+
+  // You are always yourself. Without a backend there is nothing to enforce, so
+  // the switcher stays; signed in, the identity is the account you logged into.
+  useEffect(() => {
+    if (authUserId) setUser(authUserId);
+  }, [authUserId, setUser]);
+
+  // Loading data before sign-in would just hit the RLS policies and come back
+  // empty, so it waits.
+  useEffect(() => {
+    if (authStatus === "signed-in") void init();
+  }, [authStatus, init]);
+
+  if (authStatus === "loading") return <Loading label="Checking your session…" />;
+  if (authStatus === "signed-out") return <SignIn />;
+  if (authStatus === "unprovisioned") return <Unprovisioned />;
 
   return (
     <TooltipProvider delayDuration={250}>

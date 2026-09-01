@@ -102,6 +102,16 @@ join public.habits h on h.id = c.habit_id
 group by h.user_id, date_trunc('month', c.date);
 
 -- =============================================================================
+-- Grants
+-- Supabase normally grants these by default; stating them explicitly means the
+-- schema works even if those defaults have been changed. RLS below is what
+-- actually restricts access — these grants only get you to the door.
+-- =============================================================================
+grant usage on schema public to anon, authenticated;
+grant all on all tables in schema public to anon, authenticated;
+grant select on public.monthly_progress to anon, authenticated;
+
+-- =============================================================================
 -- Row-level security
 -- Both partners can READ everything (that is the point of the app) but each
 -- can only WRITE their own rows. Anyone who is not one of the two accounts

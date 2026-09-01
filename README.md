@@ -54,8 +54,10 @@ npm run build        # production build → dist/
 npm run typecheck
 ```
 
-No backend is required. On first run the app seeds both habit sets plus ~11 weeks of
-plausible history so the charts and streaks have something to show.
+No backend is required and there is no sign-in — the app seeds both habit sets plus
+~11 weeks of plausible history so the charts and streaks have something to show.
+Add the two Supabase variables (below) and it switches to real accounts with a
+login screen.
 
 ---
 
@@ -69,6 +71,7 @@ src/
     stats.ts            streaks, rates, month/day summaries, consistency score
     seed.ts             the two habit sets + deterministic demo history
     store.ts            zustand store; optimistic writes
+    auth.ts             Supabase session → which of the two people you are
     repository/
       index.ts          HabitRepository interface + adapter resolution
       local.ts          localStorage adapter (default)
@@ -78,7 +81,7 @@ src/
     common/             ProgressRing, Meter, StatTile, Avatar
     tracker/            MonthGrid (desktop), MobileTracker, MonthSelector
     charts/             Heatmap, shared ChartTooltip
-  pages/                Today, Tracker, Habits, Progress, Together
+  pages/                Today, Tracker, Habits, Progress, Together, SignIn
 supabase/schema.sql     tables, RLS policies, realtime
 ```
 
@@ -94,39 +97,127 @@ first paint — the Today screen, the one you open twenty times a week — at ~1
 
 ---
 
-## Connecting Supabase
+## Two modes
 
-1. Create a project, then run `supabase/schema.sql` in the SQL editor.
-2. Create exactly two users under **Authentication → Users**.
-3. Uncomment the `insert into public.app_users …` block at the bottom of the schema,
-   paste in the two generated UUIDs, and run it.
-4. Add the two env vars locally and in Vercel:
+The app runs in one of two modes, decided entirely by whether two environment
+variables are present.
 
-```bash
-VITE_SUPABASE_URL=https://<project>.supabase.co
-VITE_SUPABASE_ANON_KEY=<anon key>
-```
+| | No env vars | Supabase configured |
+|---|---|---|
+| Sign-in | none — opens straight to the tracker | email + password |
+| Identity | a switcher, act as either person | you are the account you signed into |
+| Storage | that browser only | shared database |
+| See each other's progress | ❌ | ✅ |
 
-That's it — the app switches over on next load.
-
-**Access is closed by design.** Row-level security admits only the two rows in
-`app_users`; anyone else sees an empty database, not a partial one. Both partners can
-*read* everything (that's the point of the accountability screen) but each can only
-*write* their own habits and completions. Mood logs stay private to their owner —
-your partner sees your percentages, not how you felt.
+The switcher exists only in the first mode. Once Supabase is on, you cannot tick
+your partner's habits — the database rejects it, so the UI doesn't offer it.
 
 ---
 
-## Deploying
+## Deploying: Supabase + Vercel
 
-**Vercel** (preferred): import the repo, framework preset **Vite**, add the two env vars.
-`vercel.json` already sets the SPA rewrite.
+Do these in order. Steps 1–4 are Supabase, 5–6 are Vercel.
 
-**Netlify**: build `npm run build`, publish `dist`, and add a
-`/* /index.html 200` redirect.
+### 1. Create the project
 
-`npm run build:single` additionally emits `dist-single/index.html` — the entire app as one
-self-contained file, for hosting anywhere static.
+At [supabase.com](https://supabase.com) → **New project**. Pick a region near you
+and save the database password somewhere safe (you won't need it for this app,
+but you'll want it later).
+
+### 2. Run the schema
+
+**SQL Editor** → **New query** → paste the whole of `supabase/schema.sql` → **Run**.
+
+Expect `Success. No rows returned`. Some `NOTICE: policy ... does not exist,
+skipping` lines are normal — the script is written to be safely re-runnable.
+
+### 3. Create exactly two accounts
+
+**Authentication → Users → Add user → Create new user**, twice:
+
+- one for Manish, one for Anuradha
+- use real email addresses you can each access
+- set a password for each, and **tick "Auto Confirm User"** — otherwise the
+  account can't sign in until the email is confirmed
+
+Leave sign-ups disabled (**Authentication → Providers → Email**, turn off
+"Enable sign-ups") so nobody else can create an account on your deployment.
+
+### 4. Link those accounts to the two profiles
+
+This is the step people skip, and the app will tell you if you do — it shows
+"Account not linked yet" rather than an empty tracker.
+
+Copy each account's **User UID** from the users list, then run this in the SQL
+editor with the UUIDs pasted in:
+
+```sql
+insert into public.app_users (id, auth_id, name, short_name, email) values
+  ('manish',   'PASTE-MANISH-UUID',   'Manish Tiwari',   'Manish',   'manish@example.com'),
+  ('anuradha', 'PASTE-ANURADHA-UUID', 'Anuradha Tiwari', 'Anuradha', 'anuradha@example.com')
+on conflict (id) do update
+  set auth_id = excluded.auth_id, email = excluded.email;
+```
+
+Use the same emails as the accounts you just created.
+
+### 5. Get the two keys
+
+**Project Settings → API**:
+
+- **Project URL** → `VITE_SUPABASE_URL`
+- **anon / public** key → `VITE_SUPABASE_ANON_KEY`
+
+The anon key is meant to be public — it ships in the browser bundle by design.
+What actually protects the data is the row-level security in step 2. Never use
+the `service_role` key here; it bypasses every policy.
+
+### 6. Deploy on Vercel
+
+Push the repo to GitHub, then at [vercel.com](https://vercel.com) → **Add New →
+Project** → import it.
+
+- Framework preset: **Vite** (auto-detected)
+- **Environment Variables**: add both from step 5, for **all** environments
+- **Deploy**
+
+`vercel.json` already handles SPA routing, so refreshing on `/#/tracker` works.
+
+> **The one thing that catches everyone:** environment variables are baked in at
+> build time. If you add or change them after deploying, you must **redeploy** —
+> Vercel → Deployments → ⋯ → Redeploy. Otherwise the live site silently keeps
+> using localStorage and it looks like sync is broken.
+
+### 7. Check it worked
+
+Open the URL. You should see a **sign-in screen**, not the tracker. Then:
+
+1. Sign in as Manish, tick a habit.
+2. Open the same URL in a private window, sign in as Anuradha.
+3. Go to **Together** — Manish's tick should be there.
+
+If you see the tracker without signing in, the env vars didn't reach the build
+(redeploy). If you see "Account not linked yet", step 4 is missing or the UUID
+is wrong.
+
+---
+
+## What the security policies actually do
+
+Verified against a real Postgres instance, not assumed:
+
+| | Result |
+|---|---|
+| Each of you reads the other's habits and completions | allowed |
+| Mood logs | private to their owner |
+| Ticking a habit as your partner | rejected |
+| Editing your partner's habit | affects nothing |
+| Sending an encouragement "from" your partner | rejected |
+| A signed-in account that isn't one of the two | sees nothing, writes nothing |
+
+The last row is the important one: access isn't hidden in the UI, it's enforced
+in the database. Someone who found your URL and made an account would see an
+empty app, because the policies admit only the two rows in `app_users`.
 
 ---
 
