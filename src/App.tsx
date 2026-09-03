@@ -12,7 +12,6 @@ import { Habits } from "@/pages/Habits";
 // it keeps the first paint (Today) small on a phone connection.
 const Progress = lazy(() => import("@/pages/Progress").then((m) => ({ default: m.Progress })));
 const Together = lazy(() => import("@/pages/Together").then((m) => ({ default: m.Together })));
-const Gallery = lazy(() => import("@/pages/Gallery").then((m) => ({ default: m.Gallery })));
 const Goals = lazy(() => import("@/pages/Goals").then((m) => ({ default: m.Goals })));
 import { TooltipProvider } from "@/components/ui/tooltip";
 
@@ -75,10 +74,6 @@ export default function App() {
         ) : route === "together" ? (
           <Suspense fallback={<Loading />}>
             <Together />
-          </Suspense>
-        ) : route === "gallery" ? (
-          <Suspense fallback={<Loading />}>
-            <Gallery />
           </Suspense>
         ) : (
           <Suspense fallback={<Loading />}>

@@ -43,14 +43,6 @@ export const ACHIEVEMENTS: AchievementBadge[] = [
     requiredValue: 5,
   },
   {
-    id: "memory_maker",
-    title: "Memory Maker",
-    description: "Upload 3 photos to your shared gallery.",
-    iconName: "Camera",
-    category: "gallery",
-    requiredValue: 3,
-  },
-  {
     id: "zen_master",
     title: "Zen Master",
     description: "Log your daily mood for 7 days.",
@@ -78,7 +70,6 @@ export function evaluateUserBadges(data: AppData, userId: UserId): string[] {
   const maxStreak = userHabits.reduce((max, h) => Math.max(max, currentStreak(h, set)), 0);
 
   const encouragementsSent = data.encouragements.filter((e) => e.fromUserId === userId).length;
-  const photosUploaded = data.photos.filter((p) => p.userId === userId).length;
   const moodCount = data.moods.filter((m) => m.userId === userId).length;
   const goalsCompleted = (data.goals || []).filter((g) => g.completed).length;
 
@@ -99,9 +90,6 @@ export function evaluateUserBadges(data: AppData, userId: UserId): string[] {
         break;
       case "cheerleader":
         qualifies = encouragementsSent >= 5;
-        break;
-      case "memory_maker":
-        qualifies = photosUploaded >= 3;
         break;
       case "zen_master":
         qualifies = moodCount >= 7;
