@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Flame, Pencil, Plus } from "lucide-react";
+import { ArrowDown, ArrowUp, Flame, Lock, Pencil, Plus } from "lucide-react";
 import type { Habit } from "@/lib/types";
 import { useApp } from "@/lib/store";
 import { allHabits, completionSet, currentStreak, habitStatsForMonth } from "@/lib/stats";
@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Meter } from "@/components/common/Meter";
 import { HabitDialog } from "@/components/habits/HabitDialog";
+import { PersonalCommitmentsSection } from "@/components/commitments/PersonalCommitmentsSection";
 import { cn, pct } from "@/lib/utils";
 
 function frequencyLabel(h: Habit): string {
@@ -23,11 +24,15 @@ export function Habits() {
   const data = useApp((s) => s.data);
   const currentUserId = useApp((s) => s.currentUserId);
   const month = useApp((s) => s.month);
+  const focusDate = useApp((s) => s.focusDate);
   const saveHabit = useApp((s) => s.saveHabit);
   const reorderHabits = useApp((s) => s.reorderHabits);
 
+  const [activeTab, setActiveTab] = useState<"habits" | "commitments">("habits");
   const [editing, setEditing] = useState<Habit | undefined>();
   const [open, setOpen] = useState(false);
+
+  const isManish = currentUserId === "manish";
 
   const rows = useMemo(() => {
     const mine = data.completions.filter((c) => c.userId === currentUserId);
@@ -156,41 +161,75 @@ export function Habits() {
 
   return (
     <div className="space-y-5 sm:space-y-6">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-[24px] font-bold tracking-tight sm:text-[28px]">Habits</h1>
-          <p className="mt-0.5 text-[13px] text-muted-foreground">
-            {active.length} active{paused.length ? ` · ${paused.length} paused` : ""}
-          </p>
+      {/* Top Tab switcher for Manish */}
+      {isManish ? (
+        <div className="flex items-center gap-1 rounded-xl bg-muted/60 p-1 max-w-fit">
+          <button
+            onClick={() => setActiveTab("habits")}
+            className={cn(
+              "rounded-lg px-3.5 py-1.5 text-[13px] transition-colors",
+              activeTab === "habits"
+                ? "bg-background text-foreground shadow-sm font-semibold"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            Habits
+          </button>
+          <button
+            onClick={() => setActiveTab("commitments")}
+            className={cn(
+              "flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-[13px] transition-colors",
+              activeTab === "commitments"
+                ? "bg-background text-foreground shadow-sm font-semibold"
+                : "text-muted-foreground hover:text-foreground"
+            )}
+          >
+            <Lock className="size-3.5 text-muted-foreground" /> Personal Commitments
+          </button>
         </div>
-        <Button size="sm" onClick={openNew}>
-          <Plus /> New habit
-        </Button>
-      </header>
-
-      {rows.length === 0 ? (
-        <Card>
-          <CardContent className="flex flex-col items-center gap-3 py-16 text-center">
-            <p className="text-sm text-muted-foreground">Nothing here yet.</p>
-            <Button size="sm" onClick={openNew}>
-              <Plus /> Add your first habit
-            </Button>
-          </CardContent>
-        </Card>
-      ) : (
-        <div className="space-y-2.5">{active.map(renderRow)}</div>
-      )}
-
-      {paused.length ? (
-        <section>
-          <h2 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
-            Paused
-          </h2>
-          <div className="space-y-2.5">{paused.map(renderRow)}</div>
-        </section>
       ) : null}
 
-      <HabitDialog open={open} onOpenChange={setOpen} habit={editing} />
+      {isManish && activeTab === "commitments" ? (
+        <PersonalCommitmentsSection focusDate={focusDate} />
+      ) : (
+        <>
+          <header className="flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h1 className="text-[24px] font-bold tracking-tight sm:text-[28px]">Habits</h1>
+              <p className="mt-0.5 text-[13px] text-muted-foreground">
+                {active.length} active{paused.length ? ` · ${paused.length} paused` : ""}
+              </p>
+            </div>
+            <Button size="sm" onClick={openNew}>
+              <Plus /> New habit
+            </Button>
+          </header>
+
+          {rows.length === 0 ? (
+            <Card>
+              <CardContent className="flex flex-col items-center gap-3 py-16 text-center">
+                <p className="text-sm text-muted-foreground">Nothing here yet.</p>
+                <Button size="sm" onClick={openNew}>
+                  <Plus /> Add your first habit
+                </Button>
+              </CardContent>
+            </Card>
+          ) : (
+            <div className="space-y-2.5">{active.map(renderRow)}</div>
+          )}
+
+          {paused.length ? (
+            <section>
+              <h2 className="mb-2.5 text-[11px] font-semibold uppercase tracking-[0.09em] text-muted-foreground">
+                Paused
+              </h2>
+              <div className="space-y-2.5">{paused.map(renderRow)}</div>
+            </section>
+          ) : null}
+
+          <HabitDialog open={open} onOpenChange={setOpen} habit={editing} />
+        </>
+      )}
     </div>
   );
 }
