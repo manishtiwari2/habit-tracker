@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect } from "react";
 import { useApp } from "@/lib/store";
 import { useAuth } from "@/lib/auth";
 import { SignIn } from "@/pages/SignIn";
+import { ChooseLevel } from "@/pages/ChooseLevel";
 import { useRoute } from "@/lib/useRoute";
 import { AppShell } from "@/components/layout/AppShell";
 import { Today } from "@/pages/Today";
@@ -40,6 +41,7 @@ export default function App() {
   const authStatus = useAuth((s) => s.status);
   const authUserId = useAuth((s) => s.userId);
   const initAuth = useAuth((s) => s.init);
+  const needsLevel = useAuth((s) => s.needsLevel);
 
   useEffect(() => {
     void initAuth();
@@ -58,6 +60,9 @@ export default function App() {
 
   if (authStatus === "loading") return <Loading label="Checking your session…" />;
   if (authStatus === "signed-out") return <SignIn />;
+
+  // A Google user has no level yet. Wait for their profile to load, then ask once.
+  if (needsLevel) return ready ? <ChooseLevel /> : <Loading label="Loading your tracker…" />;
 
   return (
     <TooltipProvider delayDuration={250}>

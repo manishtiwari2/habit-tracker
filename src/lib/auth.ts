@@ -32,12 +32,16 @@ interface AuthState {
   error: string | null;
   /** Non-error notice, e.g. "check your email to confirm". */
   notice: string | null;
+  /** True for an account that never picked a level (Google sign-in). */
+  needsLevel: boolean;
 
   init: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string, name: string, level: Level) => Promise<void>;
   /** Redirects to Google. The session is picked up when Google sends you back. */
   signInWithGoogle: () => Promise<void>;
+  /** Remembers the level a Google user picked, so they are not asked again. */
+  chooseLevel: (level: Level) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -87,6 +91,7 @@ export const useAuth = create<AuthState>((set) => ({
   email: null,
   error: null,
   notice: null,
+  needsLevel: false,
 
   async init() {
     if (!isSupabaseConfigured()) {
@@ -115,14 +120,23 @@ export const useAuth = create<AuthState>((set) => ({
 
     const sb = getSupabase();
 
-    const apply = async (session: { user: { id: string; email?: string } } | null) => {
+    const apply = async (
+      session: { user: { id: string; email?: string; user_metadata?: { level?: unknown } } } | null,
+    ) => {
       if (!session) {
-        set({ status: "signed-out", userId: null, email: null });
+        set({ status: "signed-out", userId: null, email: null, needsLevel: false });
         return;
       }
       const email = session.user.email ?? "";
       await ensureHostedProfile(session.user.id, email);
-      set({ status: "signed-in", userId: session.user.id, email, error: null, notice: null });
+      set({
+        status: "signed-in",
+        userId: session.user.id,
+        email,
+        error: null,
+        notice: null,
+        needsLevel: !session.user.user_metadata?.level,
+      });
     };
 
     // Listen first, so a session that arrives late (for example once another
@@ -253,6 +267,17 @@ export const useAuth = create<AuthState>((set) => ({
           : error.message,
       });
     }
+  },
+
+  async chooseLevel(level) {
+    if (isSupabaseConfigured() && !supabaseConfigProblem()) {
+      const { error } = await getSupabase().auth.updateUser({ data: { level } });
+      if (error) {
+        set({ error: error.message });
+        return;
+      }
+    }
+    set({ needsLevel: false, error: null });
   },
 
   async signOut() {
