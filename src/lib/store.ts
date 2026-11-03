@@ -16,15 +16,16 @@ import type {
   P30Commitment,
   PairGoal,
   ReactionKind,
+  Routine,
   User,
   UserId,
 } from "./types";
 import { getRepository } from "./repository";
 import { DEFAULT_DEMO_USER, DEFAULT_MONTH } from "./seed";
 import { todayISO } from "./date";
-import { makeUser, uid } from "./utils";
+import { initialsFor, makeUser, shortNameFrom, uid } from "./utils";
 import { canChangeLevel } from "./p30";
-import { scoreAllUsers, scoreUser, type UserScore } from "./scoring";
+import { scoreAllUsers, scoreUser, scoreWeek, type UserScore } from "./scoring";
 
 const EMPTY: AppData = {
   users: [],
@@ -68,7 +69,14 @@ interface AppState {
   setFocusDate: (iso: string) => void;
 
   /** Persist a change to the current user's own profile (display name, level…). */
-  updateProfile: (patch: Partial<User>) => Promise<void>;
+  /** Resolves true when the change was saved, false when it was rolled back. */
+  updateProfile: (patch: Partial<User>) => Promise<boolean>;
+  /** Name, "About me" and goal. Returns false if it could not be saved. */
+  saveProfileDetails: (details: { name: string; bio: string; goal: string }) => Promise<boolean>;
+  /** Uploads a (pre-shrunk) picture, or removes it with null. Throws a readable message on failure. */
+  changeAvatar: (image: Blob | null) => Promise<void>;
+  /** Saves the custom mix of daily wins; an empty routine goes back to following the level. */
+  saveRoutine: (routine: Routine) => Promise<boolean>;
   /** Admin-only: change another participant's name, level, role or buddy. */
   adminSetUser: (targetId: UserId, patch: Partial<User>) => Promise<void>;
 
@@ -132,17 +140,45 @@ export const useApp = create<AppState>((set, get) => ({
     const { data, currentUserId } = get();
     const previous = data;
     const existing = data.users.find((u) => u.id === currentUserId);
-    if (!existing) return;
+    if (!existing) return false;
     const updated: User = { ...existing, ...patch, id: currentUserId };
     set({
       data: { ...data, users: data.users.map((u) => (u.id === currentUserId ? updated : u)) },
     });
     try {
       await getRepository().upsertProfile(updated);
+      return true;
     } catch (err) {
       console.error("Failed to update profile, rolling back", err);
       set({ data: previous });
+      return false;
     }
+  },
+
+  async saveProfileDetails({ name, bio, goal }) {
+    const cleanName = name.trim().slice(0, 60);
+    if (!cleanName) return false;
+    return get().updateProfile({
+      name: cleanName,
+      shortName: shortNameFrom(cleanName),
+      initials: initialsFor(cleanName),
+      bio: bio.trim().slice(0, 300),
+      goal: goal.trim().slice(0, 120),
+    });
+  },
+
+  async changeAvatar(image) {
+    if (!image) {
+      // An empty string clears it, and still counts as "set" for the repository.
+      if (!(await get().updateProfile({ avatarUrl: "" }))) throw new Error("We could not remove the picture.");
+      return;
+    }
+    const url = await getRepository().uploadAvatar(get().currentUserId, image);
+    if (!(await get().updateProfile({ avatarUrl: url }))) throw new Error("We could not save the picture.");
+  },
+
+  async saveRoutine(routine) {
+    return get().updateProfile({ routine });
   },
 
   async adminSetUser(targetId, patch) {
@@ -627,4 +663,11 @@ export const useCohortScores = (): Record<UserId, UserScore> => {
   const checkIns = useApp((s) => s.data.checkIns);
   const users = useApp((s) => s.data.users);
   return useMemo(() => scoreAllUsers(users, checkIns || []), [checkIns, users]);
+};
+
+/** Every participant's points for one challenge week, scored on that week alone. */
+export const useCohortWeekScores = (week: number): Record<UserId, number> => {
+  const checkIns = useApp((s) => s.data.checkIns);
+  const users = useApp((s) => s.data.users);
+  return useMemo(() => scoreWeek(users, checkIns || [], week), [checkIns, users, week]);
 };

@@ -10,12 +10,15 @@ import {
   calorieTarget,
   dayTotal,
   entriesFor,
+  kcalForAmount,
+  kcalPer100,
   mealTotals,
   recentTotals,
   searchFoods,
   shiftDate,
   targetStatus,
   type Food,
+  type Unit,
 } from "@/lib/calories";
 import { longDate, todayISO } from "@/lib/date";
 import { Button } from "@/components/ui/button";
@@ -252,29 +255,53 @@ function AddFood({
 }) {
   const [meal, setMeal] = useState<MealKind>("lunch");
   const [name, setName] = useState("");
-  const [perServing, setPerServing] = useState("");
-  const [servings, setServings] = useState("1");
+  // Set when the food was picked from the list; null for something typed in.
+  const [food, setFood] = useState<Food | null>(null);
+  const [unit, setUnit] = useState<Unit>("serving");
+  // Calories per serving, or per 100 g, depending on `unit`.
+  const [kcalBasis, setKcalBasis] = useState("");
+  const [amount, setAmount] = useState("1");
 
-  const matches = useMemo(() => searchFoods(name), [name]);
-  const pickedFromList = matches.find((f) => f.name === name);
+  const matches = useMemo(() => searchFoods(name, 8), [name]);
 
-  const per = num(perServing);
-  const count = num(servings);
-  const calories = Math.round(per * count);
-  const valid = name.trim().length > 0 && Number.isFinite(calories) && calories >= 0 && calories <= 5000 && count > 0;
+  const basisFor = (f: Food, u: Unit) => String(u === "serving" ? f.kcal : kcalPer100(f));
+  const amountFor = (f: Food, u: Unit) => String(u === "serving" ? 1 : f.grams);
 
   function pick(f: Food) {
+    setFood(f);
     setName(f.name);
-    setPerServing(String(f.kcal));
+    setUnit("serving");
+    setKcalBasis(basisFor(f, "serving"));
+    setAmount(amountFor(f, "serving"));
   }
+
+  function switchUnit(next: Unit) {
+    if (next === unit) return;
+    setUnit(next);
+    if (food) {
+      setKcalBasis(basisFor(food, next));
+      setAmount(amountFor(food, next));
+    } else {
+      // Their own food: the old number meant something else, so start again.
+      setKcalBasis("");
+      setAmount(next === "serving" ? "1" : "100");
+    }
+  }
+
+  const qty = num(amount);
+  const calories = kcalForAmount(unit, num(kcalBasis), qty);
+  const valid = name.trim().length > 0 && Number.isFinite(calories) && calories <= 5000;
 
   async function submit() {
     if (!valid) return;
-    const label = count === 1 ? name.trim() : `${name.trim()} x ${count}`;
+    const base = name.trim();
+    const label = unit === "g" ? `${base} · ${qty} g` : qty === 1 ? base : `${base} × ${qty}`;
     await onAdd({ date, meal, name: label, calories });
     setName("");
-    setPerServing("");
-    setServings("1");
+    setFood(null);
+    setUnit("serving");
+    setKcalBasis("");
+    setAmount("1");
   }
 
   return (
@@ -298,18 +325,19 @@ function AddFood({
             <Input
               id="food-name"
               value={name}
-              maxLength={80}
-              placeholder="Search roti, dal, banana, or type your own"
+              maxLength={60}
+              placeholder="Search roti, paneer, banana, or type your own"
               onChange={(e) => {
                 setName(e.target.value);
-                setPerServing("");
+                // Typing past a picked food turns it into your own food.
+                if (food && e.target.value !== food.name) setFood(null);
               }}
             />
           </div>
         </div>
 
-        {name.trim() && !pickedFromList ? (
-          <div className="flex flex-wrap gap-1.5" aria-label="Matching foods">
+        {!food ? (
+          <div className="flex flex-wrap gap-1.5" aria-label={name.trim() ? "Matching foods" : "Common foods"}>
             {matches.map((f) => (
               <button
                 key={f.id}
@@ -319,44 +347,57 @@ function AddFood({
                 {f.name} <span className="text-muted-foreground">· {f.kcal}</span>
               </button>
             ))}
+            {name.trim() && matches.length === 0 ? (
+              <p className="text-[12px] text-muted-foreground">
+                Not in the list. Enter its calories below and it will be saved as your own food.
+              </p>
+            ) : null}
           </div>
         ) : null}
 
-        {!name.trim() ? (
-          <div className="flex flex-wrap gap-1.5" aria-label="Common foods">
-            {matches.map((f) => (
+        <div className="space-y-1.5">
+          <Label>Measure it in</Label>
+          <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label="Measure in">
+            {(
+              [
+                { id: "serving", label: "Servings" },
+                { id: "g", label: "Grams or ml" },
+              ] as { id: Unit; label: string }[]
+            ).map((u) => (
               <button
-                key={f.id}
-                onClick={() => pick(f)}
-                className="rounded-full border border-border px-3 py-1 text-[12px] font-medium hover:bg-accent/50 focus-ring"
+                key={u.id}
+                type="button"
+                role="radio"
+                aria-checked={unit === u.id}
+                onClick={() => switchUnit(u.id)}
+                className={cn(
+                  "h-10 rounded-xl border-[1.5px] text-[12.5px] font-extrabold uppercase transition-colors focus-ring",
+                  unit === u.id ? "border-primary bg-primary text-primary-foreground" : "border-border bg-secondary",
+                )}
               >
-                {f.name} <span className="text-muted-foreground">· {f.kcal}</span>
+                {u.label}
               </button>
             ))}
           </div>
-        ) : null}
+        </div>
 
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
           <div className="space-y-1.5">
-            <Label htmlFor="per-serving">
-              kcal per serving{pickedFromList ? ` (${pickedFromList.serving})` : ""}
+            <Label htmlFor="kcal-basis">
+              {unit === "serving" ? "kcal per serving" : "kcal per 100 g"}
+              {food && unit === "serving" ? ` (${food.serving})` : ""}
             </Label>
             <Input
-              id="per-serving"
+              id="kcal-basis"
               inputMode="decimal"
-              value={perServing}
-              placeholder="e.g. 100"
-              onChange={(e) => setPerServing(e.target.value)}
+              value={kcalBasis}
+              placeholder={unit === "serving" ? "e.g. 100" : "e.g. 265"}
+              onChange={(e) => setKcalBasis(e.target.value)}
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="servings">Servings</Label>
-            <Input
-              id="servings"
-              inputMode="decimal"
-              value={servings}
-              onChange={(e) => setServings(e.target.value)}
-            />
+            <Label htmlFor="amount">{unit === "serving" ? "How many servings" : "Amount (g or ml)"}</Label>
+            <Input id="amount" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} />
           </div>
           <Button onClick={() => void submit()} disabled={!valid} className="col-span-2 sm:col-span-1">
             <Plus /> Add {Number.isFinite(calories) && calories > 0 ? `${kcal(calories)} kcal` : ""}
@@ -364,7 +405,10 @@ function AddFood({
         </div>
 
         <p className="text-[11.5px] text-muted-foreground">
-          Calories for the built-in foods are typical values for one serving. Weigh or check labels for exact numbers.
+          {food && unit === "g"
+            ? `One serving (${food.serving}) weighs about ${food.grams} g. `
+            : ""}
+          Calories are typical values. Check the label or weigh your food when it matters.
         </p>
       </CardContent>
     </Card>

@@ -1,27 +1,22 @@
 import { useMemo, useState } from "react";
 import { Flame, Medal } from "lucide-react";
 import type { Level, User } from "@/lib/types";
-import { useApp, useCohortScores, useCurrentProfile } from "@/lib/store";
-import { buildLeaderboard, currentWeekKey, type LeaderRow } from "@/lib/scoring";
-import { LEVELS } from "@/lib/p30";
-import { fromISODate, toISODate, longDate } from "@/lib/date";
+import { useApp, useCohortScores, useCohortWeekScores, useCurrentProfile } from "@/lib/store";
+import { buildLeaderboard, currentChallengeWeek, weekRange, type LeaderRow } from "@/lib/scoring";
+import { LEVELS, p30Date } from "@/lib/p30";
+import { longDate } from "@/lib/date";
+import { profileHref } from "@/lib/useRoute";
 import { Avatar } from "@/components/common/Avatar";
 import { cn } from "@/lib/utils";
 
-type Mode = "weekly" | "season";
+/** "1".."4" is a challenge week; "season" is the whole 30 days. */
+type View = string;
 type Board = "all" | Level;
 
 const BOARDS: Board[] = ["all", "starter", "standard", "athlete"];
 
 /** Heights of the podium blocks for 1st, 2nd and 3rd place. */
 const PODIUM_HEIGHT = [84, 58, 42];
-
-/** The Sunday that closes the Mon–Sun week opening at `weekKey`. */
-function weekEndISO(weekKey: string): string {
-  const d = fromISODate(weekKey);
-  d.setDate(d.getDate() + 6);
-  return toISODate(d);
-}
 
 function dayLabel(iso: string): string {
   // "2 Nov" style from the long "Sun, 2 November 2026".
@@ -65,18 +60,28 @@ export function Leaderboard() {
   const users = useApp((s) => s.data.users);
   const scores = useCohortScores();
   const me = useCurrentProfile();
-  const [mode, setMode] = useState<Mode>("weekly");
+  const currentWeek = useMemo(() => currentChallengeWeek(), []);
+  const [view, setView] = useState<View>(String(currentWeek));
   const [board, setBoard] = useState<Board>("all");
 
+  const weekly = view !== "season";
+  const weekNumber = weekly ? Number(view) : currentWeek;
+  const weekScores = useCohortWeekScores(weekNumber);
+  const range = weekRange(weekNumber);
+  // Past weeks stay open so you can see who won them; later weeks do not exist yet.
+  const views = useMemo(
+    () => [...Array.from({ length: currentWeek }, (_, i) => String(i + 1)), "season"],
+    [currentWeek],
+  );
+
   const byId = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
-  const weekKey = useMemo(() => currentWeekKey(), []);
   const boardUsers = useMemo(
     () => (board === "all" ? users : users.filter((u) => u.level === board)),
     [users, board],
   );
   const rows = useMemo(
-    () => buildLeaderboard(boardUsers, scores, mode === "weekly" ? weekKey : undefined),
-    [boardUsers, scores, mode, weekKey],
+    () => buildLeaderboard(boardUsers, scores, weekly ? weekScores : undefined),
+    [boardUsers, scores, weekly, weekScores],
   );
 
   const myIndex = rows.findIndex((r) => r.userId === me.id);
@@ -90,19 +95,19 @@ export function Leaderboard() {
         </span>
         <h1 className="mt-1.5 text-[34px] font-black uppercase leading-none tracking-tight">Leaderboard</h1>
         <p className="mt-2 text-[12px] text-muted-foreground">
-          {mode === "weekly"
-            ? `${dayLabel(weekKey)} → ${dayLabel(weekEndISO(weekKey))} · resets Mon 00:00`
+          {weekly
+            ? `Week ${weekNumber} · Days ${range.from}-${range.to} · ${dayLabel(p30Date(range.from))} → ${dayLabel(p30Date(range.to))} · scored on its own`
             : "All 30 days · points + badges"}
         </p>
       </header>
 
       <div className="space-y-0">
         <Tabs
-          items={["weekly", "season"] as Mode[]}
-          value={mode}
-          onChange={setMode}
+          items={views}
+          value={view}
+          onChange={setView}
           label="Time range"
-          render={(m) => (m === "weekly" ? "This week" : "Season")}
+          render={(v) => (v === "season" ? "Season" : v === String(currentWeek) ? "This week" : `Week ${v}`)}
         />
         <Tabs
           items={BOARDS}
@@ -131,7 +136,7 @@ export function Leaderboard() {
             {myIndex >= 0 ? rows[myIndex].scoreValue : 0}
           </div>
           <div className="mt-0.5 text-[10.5px] font-extrabold uppercase tracking-wide text-muted-foreground">
-            {mode === "weekly" ? "this week" : "points"}
+            {weekly ? `week ${weekNumber}` : "points"}
           </div>
         </div>
       </div>
@@ -139,7 +144,7 @@ export function Leaderboard() {
       {/* Ranking */}
       <div>
         {rows.map((r, i) => (
-          <Row key={r.userId} row={r} user={byId.get(r.userId)} rank={i + 1} isMe={r.userId === me.id} mode={mode} />
+          <Row key={r.userId} row={r} user={byId.get(r.userId)} rank={i + 1} isMe={r.userId === me.id} weekly={weekly} />
         ))}
         {total === 0 ? (
           <p className="px-3 py-8 text-center text-[13px] text-muted-foreground">No participants yet.</p>
@@ -159,7 +164,11 @@ function Podium({ rows, byId }: { rows: LeaderRow[]; byId: Map<string, User> }) 
         const user = byId.get(row.userId);
         const first = place === 0;
         return (
-          <div key={row.userId} className="flex min-w-0 flex-col items-center gap-1.5">
+          <a
+            key={row.userId}
+            href={profileHref(row.userId)}
+            className="flex min-w-0 flex-col items-center gap-1.5 rounded-xl focus-ring"
+          >
             {user ? <Avatar user={user} size={36} /> : null}
             <div className="max-w-full truncate text-[12.5px] font-extrabold">{user?.shortName ?? "Unknown"}</div>
             <div className="text-[20px] font-black leading-none tnum">{row.scoreValue}</div>
@@ -172,7 +181,7 @@ function Podium({ rows, byId }: { rows: LeaderRow[]; byId: Map<string, User> }) 
             >
               {place + 1}
             </div>
-          </div>
+          </a>
         );
       })}
     </div>
@@ -184,20 +193,21 @@ function Row({
   user,
   rank,
   isMe,
-  mode,
+  weekly,
 }: {
   row: LeaderRow;
   user: User | undefined;
   rank: number;
   isMe: boolean;
-  mode: Mode;
+  weekly: boolean;
 }) {
   const s = row.score;
   const level = user ? LEVELS[user.level] : undefined;
   return (
-    <div
+    <a
+      href={profileHref(row.userId)}
       className={cn(
-        "flex items-center gap-3 border-b border-border px-2.5 py-3",
+        "flex items-center gap-3 border-b border-border px-2.5 py-3 transition-colors hover:bg-accent/40 focus-ring",
         isMe && "rounded-2xl border border-primary bg-secondary",
       )}
     >
@@ -224,9 +234,9 @@ function Row({
       <div className="shrink-0 text-right">
         <div className="text-[20px] font-black leading-none tnum">{row.scoreValue}</div>
         <div className="mt-0.5 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-          {mode === "weekly" ? "wk" : "pts"}
+          {weekly ? "wk" : "pts"}
         </div>
       </div>
-    </div>
+    </a>
   );
 }

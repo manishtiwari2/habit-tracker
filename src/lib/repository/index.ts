@@ -23,6 +23,11 @@ export interface HabitRepository {
    * guard (RLS + `prevent_role_escalation`) rejects it for non-admins.
    */
   adminUpdateUser(user: User): Promise<void>;
+  /**
+   * Stores a (already shrunk) profile picture and returns the link to show.
+   * Online it goes to the `avatars` bucket; offline it becomes an inline image.
+   */
+  uploadAvatar(userId: UserId, image: Blob): Promise<string>;
 
   toggleCompletion(userId: UserId, habitId: string, date: string, next: boolean): Promise<void>;
   /** Bulk set for "check all" / "reset day". */

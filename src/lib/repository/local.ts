@@ -84,6 +84,16 @@ export function localRepository(): HabitRepository {
       saveUser(user);
     },
 
+    async uploadAvatar(_userId: UserId, image: Blob) {
+      // No storage offline, so keep the small picture inline with the profile.
+      return new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error ?? new Error("Could not read the picture"));
+        reader.readAsDataURL(image);
+      });
+    },
+
     async toggleCompletion(userId, habitId, date, next) {
       const without = cache.completions.filter(
         (c) => !(c.habitId === habitId && c.date === date && c.userId === userId),

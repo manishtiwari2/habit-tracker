@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
-import type { Level, Role, User, UserId } from "./types";
+import type { Level, Role, Routine, User, UserId } from "./types";
 
 export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
@@ -78,6 +78,10 @@ export function makeUser(partial: {
   role?: Role;
   buddyId?: UserId | null;
   joinedAt?: string;
+  avatarUrl?: string;
+  bio?: string;
+  goal?: string;
+  routine?: Routine;
 }): User {
   return {
     id: partial.id,
@@ -90,5 +94,9 @@ export function makeUser(partial: {
     role: partial.role ?? "member",
     buddyId: partial.buddyId ?? null,
     joinedAt: partial.joinedAt ?? new Date().toISOString(),
+    avatarUrl: partial.avatarUrl,
+    bio: partial.bio,
+    goal: partial.goal,
+    routine: partial.routine,
   };
 }

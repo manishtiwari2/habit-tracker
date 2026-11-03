@@ -4,10 +4,12 @@ import { p30Date } from "./p30";
 import { makeUser } from "./utils";
 import {
   buildLeaderboard,
+  currentChallengeWeek,
   scoreAllUsers,
   scoreUser,
+  scoreWeek,
   streakMultiplier,
-  weekKeyOf,
+  weekRange,
 } from "./scoring";
 
 const ALL_WINS = { body: true, fuel: true, mind: true, build: true, document: true };
@@ -149,14 +151,92 @@ describe("buildLeaderboard", () => {
     expect(starters.map((r) => r.userId)).toEqual(["s"]);
   });
 
-  it("counts only the chosen week when a week key is passed", () => {
-    const users = [mk("a", "2026-11-01T00:00:00Z")];
-    const checkIns = run(10).map((c) => ({ ...c, userId: "a" }));
+  it("ranks a week from that week's own points, and the season from the total", () => {
+    const users = [mk("early", "2026-11-01T00:00:00Z"), mk("late", "2026-11-01T00:00:00Z")];
+    // "early" is strong in week 1 only, "late" is strong in week 2 only.
+    const checkIns = [
+      ...run(7).map((c) => ({ ...c, userId: "early" })),
+      ...[8, 9, 10, 11, 12, 13, 14].map((d) => ({ ...checkIn(d), userId: "late" })),
+      ...[8, 9].map((d) => ({ ...checkIn(d), userId: "early" })),
+    ];
     const scores = scoreAllUsers(users, checkIns);
-    const week1 = weekKeyOf(p30Date(1));
-    const [weekly] = buildLeaderboard(users, scores, week1);
-    const [season] = buildLeaderboard(users, scores);
-    expect(weekly.scoreValue).toBeGreaterThan(0);
-    expect(weekly.scoreValue).toBeLessThan(season.scoreValue);
+
+    const week1 = buildLeaderboard(users, scores, scoreWeek(users, checkIns, 1));
+    const week2 = buildLeaderboard(users, scores, scoreWeek(users, checkIns, 2));
+    const season = buildLeaderboard(users, scores);
+
+    expect(week1[0].userId).toBe("early");
+    expect(week2[0].userId).toBe("late");
+    expect(season.map((r) => r.scoreValue)).toEqual([scores[season[0].userId].points, scores[season[1].userId].points]);
+  });
+});
+
+describe("challenge weeks", () => {
+  it("covers Days 1-7, 8-14, 15-21 and 22-30", () => {
+    expect(weekRange(1)).toEqual({ from: 1, to: 7 });
+    expect(weekRange(2)).toEqual({ from: 8, to: 14 });
+    expect(weekRange(3)).toEqual({ from: 15, to: 21 });
+    expect(weekRange(4)).toEqual({ from: 22, to: 30 });
+  });
+
+  it("keeps out-of-range weeks inside the challenge", () => {
+    expect(weekRange(0)).toEqual({ from: 1, to: 7 });
+    expect(weekRange(9)).toEqual({ from: 22, to: 30 });
+  });
+
+  it("names the current week from the date", () => {
+    expect(currentChallengeWeek(p30Date(1))).toBe(1);
+    expect(currentChallengeWeek(p30Date(7))).toBe(1);
+    expect(currentChallengeWeek(p30Date(8))).toBe(2);
+    expect(currentChallengeWeek(p30Date(22))).toBe(4);
+    expect(currentChallengeWeek(p30Date(30))).toBe(4);
+  });
+
+  it("uses week 1 before the challenge and the last week after it", () => {
+    expect(currentChallengeWeek("2026-10-01")).toBe(1);
+    expect(currentChallengeWeek("2026-12-15")).toBe(4);
+  });
+});
+
+describe("weekly scoring is independent of the season", () => {
+  it("restarts the streak and multiplier on the first day of the week", () => {
+    const checkIns = run(14);
+    const season = scoreUser("u1", checkIns).days[7]; // Day 8 of the season
+    const week2 = scoreUser("u1", checkIns, weekRange(2)).days[0]; // Day 8 as the week's first day
+
+    expect(season.day).toBe(8);
+    expect(week2.day).toBe(8);
+    expect(season.streak).toBe(8);
+    expect(season.breakdown.streak).toBeGreaterThan(0); // x1.25 earned over eight days
+    expect(week2.streak).toBe(1);
+    expect(week2.breakdown.streak).toBe(0); // no multiplier yet inside week 2
+  });
+
+  it("gives week 1 the same points as the season's first seven days", () => {
+    const checkIns = run(14);
+    const season = scoreUser("u1", checkIns);
+    const week1 = scoreUser("u1", checkIns, weekRange(1));
+    expect(week1.points).toBe(season.challengeWeekPoints[1]);
+  });
+
+  it("ignores check-ins from other weeks", () => {
+    const onlyWeek1 = run(7);
+    expect(scoreUser("u1", onlyWeek1, weekRange(1)).points).toBeGreaterThan(0);
+    expect(scoreUser("u1", onlyWeek1, weekRange(2)).points).toBe(0);
+  });
+
+  it("does not turn a week score into the season score", () => {
+    const users = [makeUser({ id: "u1", name: "u1", email: "u1@example.com" })];
+    const checkIns = run(14);
+    const week2 = scoreWeek(users, checkIns, 2).u1;
+    const season = scoreUser("u1", checkIns).points;
+    expect(week2).toBeGreaterThan(0);
+    expect(week2).toBeLessThan(season);
+  });
+
+  it("scores a week only on its own days", () => {
+    const week = weekRange(3);
+    const s = scoreUser("u1", run(30), week);
+    expect(s.days.map((d) => d.day)).toEqual(Array.from({ length: 7 }, (_, i) => week.from + i));
   });
 });

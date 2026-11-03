@@ -98,7 +98,18 @@ export interface User {
   /** Assigned P30 accountability buddy, if any. */
   buddyId?: UserId | null;
   joinedAt: string;
+  /** Profile picture: a link, or (offline demo) an inline image. */
+  avatarUrl?: string;
+  /** "About me": the intro other members can read. */
+  bio?: string;
+  /** One line on what they want out of the 30 days. */
+  goal?: string;
+  /** A custom mix of the 5 daily wins; a pillar left out follows `level`. */
+  routine?: Routine;
 }
+
+/** Which level's version of each daily win a person has chosen to follow. */
+export type Routine = Partial<Record<WinPillar, Level>>;
 
 export type CategoryId =
   | "coding"

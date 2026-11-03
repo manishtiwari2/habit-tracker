@@ -21,14 +21,16 @@
 
 import type { AppData, CheckIn, UserId, WinPillar } from "./types";
 import {
+  CHALLENGE_LENGTH,
   MILESTONES,
   NON_NEGOTIABLES,
+  P30_START,
   PILLARS,
   p30Date,
   p30DayNumber,
   p30Week,
 } from "./p30";
-import { fromISODate, toISODate, todayISO } from "./date";
+import { todayISO } from "./date";
 
 /* -------------------------------------------------------------------------- */
 /* Day-level rules                                                             */
@@ -52,17 +54,27 @@ function isPerfect(c: CheckIn): boolean {
   return isClean(c) && !c.badDay && nonNegCount(c) === NON_NEGOTIABLES.length;
 }
 
-/** The Monday ISO date that opens the calendar week (Mon–Sun) containing `iso`. */
-export function weekKeyOf(iso: string): string {
-  const d = fromISODate(iso);
-  const backToMonday = (d.getDay() + 6) % 7; // Mon→0 … Sun→6
-  d.setDate(d.getDate() - backToMonday);
-  return toISODate(d);
+/* -------------------------------------------------------------------------- */
+/* Challenge weeks                                                             */
+/* -------------------------------------------------------------------------- */
+
+/** How many weeks the leaderboard offers: Days 1-7, 8-14, 15-21 and 22-30. */
+export const WEEK_COUNT = 4;
+
+/** The days a challenge week covers. The last week runs on to Day 30. */
+export function weekRange(week: number): ScoreRange {
+  const w = Math.max(1, Math.min(week, WEEK_COUNT));
+  return { from: (w - 1) * 7 + 1, to: w === WEEK_COUNT ? CHALLENGE_LENGTH : w * 7 };
 }
 
-/** The ISO Monday of the current calendar week. */
-export function currentWeekKey(): string {
-  return weekKeyOf(todayISO());
+/**
+ * The week the app calls "this week" on `iso`: the week that Day N belongs to,
+ * the first week before the challenge starts, the last week once it is over.
+ */
+export function currentChallengeWeek(iso: string = todayISO()): number {
+  const day = p30DayNumber(iso);
+  if (day != null) return p30Week(day);
+  return iso < P30_START ? 1 : WEEK_COUNT;
 }
 
 /** Clean-day streak length that unlocks each multiplier, highest first. */
@@ -219,10 +231,8 @@ export interface UserScore {
   milestonesHit: number;
   /** How many times each Daily Win pillar was landed across the season. */
   winsByPillar: Record<WinPillar, number>;
-  /** Challenge-week number (1..4) → points. */
+  /** Challenge-week number (1..4) → this season's points earned in that week. */
   challengeWeekPoints: Record<number, number>;
-  /** Calendar-week Monday ISO → points (drives the weekly leaderboard). */
-  weekPoints: Record<string, number>;
   badges: BadgeAward[];
 }
 
@@ -240,7 +250,6 @@ function emptyScore(userId: UserId): UserScore {
     milestonesHit: 0,
     winsByPillar: { body: 0, fuel: 0, mind: 0, build: 0, document: 0 },
     challengeWeekPoints: {},
-    weekPoints: {},
     badges: [],
   };
 }
@@ -249,22 +258,39 @@ function emptyScore(userId: UserId): UserScore {
 /* The one-pass scorer                                                         */
 /* -------------------------------------------------------------------------- */
 
+/** A stretch of challenge days, both ends included. */
+export interface ScoreRange {
+  from: number;
+  to: number;
+}
+
+const FULL_RANGE: ScoreRange = { from: 1, to: CHALLENGE_LENGTH };
+
 /**
- * Compute the full score for one participant from their Project 30 check-ins.
- * Deterministic: a single ordered walk over days 1..30.
+ * Compute the score for one participant from their Project 30 check-ins.
+ * Deterministic: a single ordered walk over the days in `range`.
+ *
+ * The default range is the whole challenge (the Season score). Pass one week's
+ * range to score that week on its own: the streak, the multiplier and the badges
+ * all start fresh on its first day, so nothing earned earlier leaks in.
  */
-export function scoreUser(userId: UserId, allCheckIns: CheckIn[]): UserScore {
+export function scoreUser(
+  userId: UserId,
+  allCheckIns: CheckIn[],
+  range: ScoreRange = FULL_RANGE,
+): UserScore {
   const mine = allCheckIns.filter((c) => c.userId === userId);
   if (mine.length === 0) return emptyScore(userId);
 
+  const isSeason = range.from === FULL_RANGE.from && range.to === FULL_RANGE.to;
+
   const byDay = new Map<number, CheckIn>();
-  for (const c of mine) if (c.day >= 1 && c.day <= 30) byDay.set(c.day, c);
+  for (const c of mine) if (c.day >= range.from && c.day <= range.to) byDay.set(c.day, c);
 
   const days: DayScore[] = [];
   const badges: BadgeAward[] = [];
   const earned = new Set<string>();
   const perfectByWeek: Record<number, number> = {};
-  const weekPoints: Record<string, number> = {};
   const challengeWeekPoints: Record<number, number> = {};
 
   let streak = 0;
@@ -280,7 +306,7 @@ export function scoreUser(userId: UserId, allCheckIns: CheckIn[]): UserScore {
   let activeDays = 0;
   let badDays = 0;
 
-  for (let day = 1; day <= 30; day++) {
+  for (let day = range.from; day <= range.to; day++) {
     const date = p30Date(day);
     const c = byDay.get(day);
 
@@ -357,8 +383,6 @@ export function scoreUser(userId: UserId, allCheckIns: CheckIn[]): UserScore {
       breakdown.streak + breakdown.milestone + breakdown.badge;
     totalPoints += points;
 
-    const wk = weekKeyOf(date);
-    weekPoints[wk] = (weekPoints[wk] ?? 0) + points;
     const cw = p30Week(day);
     challengeWeekPoints[cw] = (challengeWeekPoints[cw] ?? 0) + points;
 
@@ -372,7 +396,8 @@ export function scoreUser(userId: UserId, allCheckIns: CheckIn[]): UserScore {
     userId,
     days,
     points: totalPoints,
-    currentStreak: liveStreak(days, todayISO()),
+    // "Right now" only means something for the whole season.
+    currentStreak: isSeason ? liveStreak(days, todayISO()) : 0,
     longestStreak: bestStreak,
     cleanDays,
     perfectDays,
@@ -381,7 +406,6 @@ export function scoreUser(userId: UserId, allCheckIns: CheckIn[]): UserScore {
     milestonesHit: milestones,
     winsByPillar,
     challengeWeekPoints,
-    weekPoints,
     badges,
   };
 }
@@ -425,9 +449,20 @@ export function scoreAllUsers(
   return out;
 }
 
-/** Points earned by a participant within one calendar (Mon–Sun) week. */
-export function pointsInWeek(score: UserScore, weekKey: string): number {
-  return score.weekPoints[weekKey] ?? 0;
+/**
+ * Every participant's points for one challenge week, scored on that week alone.
+ * This is not a slice of the season total: the streak multiplier and the badges
+ * restart on the week's first day, so each week is its own contest.
+ */
+export function scoreWeek(
+  users: AppData["users"],
+  checkIns: CheckIn[],
+  week: number,
+): Record<UserId, number> {
+  const range = weekRange(week);
+  const out: Record<UserId, number> = {};
+  for (const u of users) out[u.id] = scoreUser(u.id, checkIns, range).points;
+  return out;
 }
 
 export interface LeaderRow {
@@ -438,17 +473,18 @@ export interface LeaderRow {
 }
 
 /**
- * Ranked leaderboard. Pass `weekKey` to rank one Mon–Sun week; omit it for
- * all-time totals. Ties break on current streak → perfect days → earliest join.
+ * Ranked leaderboard. Pass the points from `scoreWeek` to rank one week; omit
+ * them to rank the whole season. Ties break on current streak, then perfect
+ * days, then earliest join.
  */
 export function buildLeaderboard(
   users: AppData["users"],
   scores: Record<UserId, UserScore>,
-  weekKey?: string,
+  weekly?: Record<UserId, number>,
 ): LeaderRow[] {
   const rows: LeaderRow[] = users.map((u) => {
     const s = scores[u.id] ?? emptyScore(u.id);
-    return { userId: u.id, score: s, scoreValue: weekKey ? pointsInWeek(s, weekKey) : s.points };
+    return { userId: u.id, score: s, scoreValue: weekly ? (weekly[u.id] ?? 0) : s.points };
   });
   const joinOf = (id: UserId) => {
     const u = users.find((x) => x.id === id);

@@ -142,55 +142,183 @@ export interface Food {
   name: string;
   /** What one serving is, in everyday words. */
   serving: string;
+  /** How much that serving weighs, in grams (millilitres for drinks). */
+  grams: number;
+  /** Calories in one serving. */
   kcal: number;
 }
 
-/** Typical calories for one common serving. Approximate on purpose. */
+/** An everyday dish: calories for one common serving, with the serving's weight. */
+const dish = (id: string, name: string, serving: string, grams: number, kcal: number): Food => ({
+  id,
+  name,
+  serving,
+  grams,
+  kcal,
+});
+
+/** A raw or basic ingredient, listed per 100 g so any weight can be worked out. */
+const ingredient = (id: string, name: string, per100: number): Food => dish(id, name, "100 g", 100, per100);
+
+/**
+ * Typical values, deliberately approximate. Dishes vary a lot from kitchen to
+ * kitchen, so treat them as a guide and weigh or read the label when it matters.
+ */
 export const FOODS: Food[] = [
-  { id: "roti", name: "Roti / chapati", serving: "1 medium, no ghee", kcal: 100 },
-  { id: "paratha", name: "Plain paratha", serving: "1 piece", kcal: 250 },
-  { id: "rice", name: "Cooked rice", serving: "1 cup (150 g)", kcal: 200 },
-  { id: "dal", name: "Dal", serving: "1 katori", kcal: 150 },
-  { id: "rajma", name: "Rajma / chole", serving: "1 katori", kcal: 200 },
-  { id: "paneer", name: "Paneer sabzi", serving: "1 katori", kcal: 250 },
-  { id: "sabzi", name: "Mixed vegetable sabzi", serving: "1 katori", kcal: 120 },
-  { id: "curd", name: "Curd (dahi)", serving: "1 katori (100 g)", kcal: 60 },
-  { id: "milk", name: "Milk", serving: "1 glass (250 ml)", kcal: 150 },
-  { id: "idli", name: "Idli", serving: "1 piece", kcal: 40 },
-  { id: "dosa", name: "Plain dosa", serving: "1 piece", kcal: 130 },
-  { id: "masala-dosa", name: "Masala dosa", serving: "1 piece", kcal: 250 },
-  { id: "sambar", name: "Sambar", serving: "1 katori", kcal: 90 },
-  { id: "poha", name: "Poha", serving: "1 plate (150 g)", kcal: 250 },
-  { id: "upma", name: "Upma", serving: "1 plate", kcal: 230 },
-  { id: "oats", name: "Oats with water", serving: "1 bowl", kcal: 150 },
-  { id: "egg", name: "Boiled egg", serving: "1 egg", kcal: 75 },
-  { id: "omelette", name: "Omelette", serving: "2 eggs", kcal: 190 },
-  { id: "banana", name: "Banana", serving: "1 medium", kcal: 105 },
-  { id: "apple", name: "Apple", serving: "1 medium", kcal: 95 },
-  { id: "orange", name: "Orange", serving: "1 medium", kcal: 60 },
-  { id: "peanuts", name: "Peanuts", serving: "30 g", kcal: 170 },
-  { id: "almonds", name: "Almonds", serving: "10 pieces", kcal: 70 },
-  { id: "sprouts", name: "Sprouts salad", serving: "1 bowl", kcal: 120 },
-  { id: "salad", name: "Cucumber-tomato salad", serving: "1 bowl", kcal: 40 },
-  { id: "chicken-curry", name: "Chicken curry", serving: "1 katori", kcal: 250 },
-  { id: "grilled-chicken", name: "Grilled chicken breast", serving: "100 g", kcal: 165 },
-  { id: "fish-curry", name: "Fish curry", serving: "1 katori", kcal: 200 },
-  { id: "biryani", name: "Biryani", serving: "1 plate (300 g)", kcal: 450 },
-  { id: "samosa", name: "Samosa", serving: "1 piece", kcal: 260 },
-  { id: "bread", name: "Bread", serving: "1 slice", kcal: 70 },
-  { id: "peanut-butter", name: "Peanut butter", serving: "1 tablespoon", kcal: 95 },
-  { id: "whey", name: "Whey protein", serving: "1 scoop", kcal: 120 },
-  { id: "chai", name: "Chai with sugar", serving: "1 cup", kcal: 70 },
-  { id: "cold-drink", name: "Cold drink", serving: "1 can (330 ml)", kcal: 140 },
-  { id: "pizza", name: "Pizza", serving: "1 slice", kcal: 285 },
-  { id: "burger", name: "Veg burger", serving: "1 burger", kcal: 300 },
-  { id: "ghee", name: "Ghee", serving: "1 teaspoon", kcal: 45 },
-  { id: "sugar", name: "Sugar", serving: "1 teaspoon", kcal: 20 },
+  // Everyday dishes
+  dish("roti", "Roti / chapati", "1 medium, no ghee", 40, 100),
+  dish("paratha", "Plain paratha", "1 piece", 80, 250),
+  dish("aloo-paratha", "Aloo paratha", "1 piece", 120, 300),
+  dish("poori", "Poori", "1 piece", 30, 100),
+  dish("rice", "Cooked rice", "1 cup", 150, 200),
+  dish("khichdi", "Khichdi", "1 bowl", 200, 250),
+  dish("dal", "Dal", "1 katori", 150, 150),
+  dish("rajma", "Rajma / chole", "1 katori", 150, 200),
+  dish("paneer", "Paneer sabzi", "1 katori", 150, 250),
+  dish("sabzi", "Mixed vegetable sabzi", "1 katori", 150, 120),
+  dish("curd", "Curd (dahi)", "1 katori", 100, 60),
+  dish("idli", "Idli", "1 piece", 30, 40),
+  dish("dosa", "Plain dosa", "1 piece", 80, 130),
+  dish("masala-dosa", "Masala dosa", "1 piece", 150, 250),
+  dish("sambar", "Sambar", "1 katori", 150, 90),
+  dish("dhokla", "Dhokla", "2 pieces", 60, 120),
+  dish("poha", "Poha", "1 plate", 150, 250),
+  dish("upma", "Upma", "1 plate", 150, 230),
+  dish("oats", "Oats with water", "1 bowl", 200, 150),
+  dish("egg", "Boiled egg", "1 egg", 50, 75),
+  dish("omelette", "Omelette", "2 eggs", 110, 190),
+  dish("sprouts", "Sprouts salad", "1 bowl", 100, 120),
+  dish("salad", "Cucumber-tomato salad", "1 bowl", 150, 40),
+  dish("chicken-curry", "Chicken curry", "1 katori", 150, 250),
+  dish("grilled-chicken", "Grilled chicken breast", "100 g", 100, 165),
+  dish("fish-curry", "Fish curry", "1 katori", 150, 200),
+  dish("biryani", "Biryani", "1 plate", 300, 450),
+  dish("samosa", "Samosa", "1 piece", 80, 260),
+  dish("maggi", "Instant noodles", "1 pack", 70, 310),
+  dish("fries", "French fries", "1 medium", 117, 365),
+  dish("pizza", "Pizza", "1 slice", 110, 285),
+  dish("burger", "Veg burger", "1 burger", 150, 300),
+  dish("bread", "Bread", "1 slice", 28, 70),
+  dish("peanut-butter", "Peanut butter", "1 tablespoon", 16, 95),
+  dish("whey", "Whey protein", "1 scoop", 30, 120),
+  dish("protein-bar", "Protein bar", "1 bar", 60, 220),
+  dish("gulab-jamun", "Gulab jamun", "1 piece", 40, 150),
+  dish("rasgulla", "Rasgulla", "1 piece", 40, 110),
+  // Drinks (grams are millilitres)
+  dish("milk", "Milk", "1 glass", 250, 150),
+  dish("chai", "Chai with sugar", "1 cup", 150, 70),
+  dish("coffee", "Coffee with milk and sugar", "1 cup", 150, 60),
+  dish("chaas", "Buttermilk (chaas)", "1 glass", 250, 40),
+  dish("lassi", "Sweet lassi", "1 glass", 250, 200),
+  dish("coconut-water", "Coconut water", "1 glass", 250, 45),
+  dish("juice", "Fruit juice", "1 glass", 250, 110),
+  dish("cold-drink", "Cold drink", "1 can", 330, 140),
+  // Single pieces and spoonfuls
+  dish("banana", "Banana", "1 medium", 120, 105),
+  dish("apple", "Apple", "1 medium", 180, 95),
+  dish("orange", "Orange", "1 medium", 130, 60),
+  dish("peanuts", "Peanuts", "30 g", 30, 170),
+  dish("almonds", "Almonds", "10 pieces", 12, 70),
+  dish("ghee", "Ghee", "1 teaspoon", 5, 45),
+  dish("sugar", "Sugar", "1 teaspoon", 5, 20),
+  // Grains, flours and pulses (dry weight unless it says cooked)
+  ingredient("atta", "Wheat flour (atta), raw", 340),
+  ingredient("rice-raw", "White rice, raw", 360),
+  ingredient("rice-brown-cooked", "Brown rice, cooked", 112),
+  ingredient("poha-raw", "Poha, raw", 350),
+  ingredient("suji", "Semolina (suji), raw", 360),
+  ingredient("besan", "Besan (gram flour)", 387),
+  ingredient("oats-dry", "Oats, dry", 389),
+  ingredient("vermicelli", "Vermicelli, raw", 350),
+  ingredient("quinoa", "Quinoa, cooked", 120),
+  ingredient("toor-dal", "Toor dal, raw", 335),
+  ingredient("moong-dal", "Moong dal, raw", 348),
+  ingredient("masoor-dal", "Masoor dal, raw", 343),
+  ingredient("chickpeas", "Chickpeas, boiled", 164),
+  ingredient("rajma-boiled", "Rajma, boiled", 127),
+  ingredient("soya-chunks", "Soya chunks, dry", 345),
+  ingredient("tofu", "Tofu", 76),
+  // Dairy, eggs, meat and fish
+  ingredient("paneer-raw", "Paneer", 265),
+  ingredient("milk-toned", "Milk, toned", 58),
+  ingredient("milk-full", "Milk, full cream", 67),
+  ingredient("curd-full", "Curd, full fat", 61),
+  ingredient("butter", "Butter", 717),
+  ingredient("cheese", "Cheese, processed", 330),
+  ingredient("egg-whole", "Egg, whole", 143),
+  ingredient("egg-white", "Egg white", 52),
+  ingredient("chicken-breast", "Chicken breast, cooked", 165),
+  ingredient("chicken-thigh", "Chicken thigh, cooked", 209),
+  ingredient("mutton", "Mutton, cooked", 250),
+  ingredient("fish-rohu", "Fish (rohu), cooked", 120),
+  ingredient("prawns", "Prawns, cooked", 99),
+  // Vegetables
+  ingredient("potato", "Potato", 77),
+  ingredient("sweet-potato", "Sweet potato", 86),
+  ingredient("onion", "Onion", 40),
+  ingredient("tomato", "Tomato", 18),
+  ingredient("spinach", "Spinach", 23),
+  ingredient("cauliflower", "Cauliflower", 25),
+  ingredient("cabbage", "Cabbage", 25),
+  ingredient("carrot", "Carrot", 41),
+  ingredient("peas", "Green peas", 81),
+  ingredient("capsicum", "Capsicum", 20),
+  ingredient("brinjal", "Brinjal", 25),
+  ingredient("cucumber", "Cucumber", 15),
+  ingredient("bhindi", "Ladyfinger (bhindi)", 33),
+  ingredient("beetroot", "Beetroot", 43),
+  ingredient("mushroom", "Mushroom", 22),
+  // Fruit by weight
+  ingredient("mango", "Mango", 60),
+  ingredient("papaya", "Papaya", 43),
+  ingredient("grapes", "Grapes", 69),
+  ingredient("watermelon", "Watermelon", 30),
+  ingredient("pomegranate", "Pomegranate", 83),
+  ingredient("pineapple", "Pineapple", 50),
+  ingredient("guava", "Guava", 68),
+  ingredient("strawberries", "Strawberries", 32),
+  ingredient("avocado", "Avocado", 160),
+  ingredient("coconut", "Coconut, fresh", 354),
+  ingredient("dates", "Dates", 277),
+  ingredient("raisins", "Raisins", 299),
+  // Nuts, seeds, fats and sweets
+  ingredient("cashews", "Cashews", 553),
+  ingredient("walnuts", "Walnuts", 654),
+  ingredient("pistachios", "Pistachios", 562),
+  ingredient("chia", "Chia seeds", 486),
+  ingredient("flax", "Flax seeds", 534),
+  ingredient("oil", "Cooking oil", 884),
+  ingredient("jaggery", "Jaggery", 383),
+  ingredient("honey", "Honey", 304),
+  ingredient("dark-chocolate", "Dark chocolate", 546),
+  ingredient("biscuits", "Biscuits", 450),
+  ingredient("chips", "Potato chips", 536),
+  ingredient("ice-cream", "Ice cream", 207),
 ];
 
-/** Case-insensitive name search over the food list. An empty query returns the first few. */
+/** Calories in 100 g (or 100 ml) of a food, worked out from its serving. */
+export function kcalPer100(food: Pick<Food, "kcal" | "grams">): number {
+  return Math.round((food.kcal / food.grams) * 100);
+}
+
+export type Unit = "serving" | "g";
+
+/**
+ * Calories for an amount of food.
+ * - unit "serving": `kcalPerUnit` is calories per serving, `amount` is how many servings.
+ * - unit "g": `kcalPerUnit` is calories per 100 g, `amount` is grams.
+ * Returns NaN for anything that is not a usable number.
+ */
+export function kcalForAmount(unit: Unit, kcalPerUnit: number, amount: number): number {
+  if (!Number.isFinite(kcalPerUnit) || !Number.isFinite(amount) || kcalPerUnit < 0 || amount <= 0) return NaN;
+  return Math.round(unit === "serving" ? kcalPerUnit * amount : (kcalPerUnit * amount) / 100);
+}
+
+/** Case-insensitive name search. Names that start with the text come first. */
 export function searchFoods(query: string, limit = 8): Food[] {
   const q = query.trim().toLowerCase();
   if (!q) return FOODS.slice(0, limit);
-  return FOODS.filter((f) => f.name.toLowerCase().includes(q)).slice(0, limit);
+  const hits = FOODS.filter((f) => f.name.toLowerCase().includes(q));
+  hits.sort((a, b) => Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q)));
+  return hits.slice(0, limit);
 }

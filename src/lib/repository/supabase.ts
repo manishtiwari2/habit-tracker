@@ -62,6 +62,10 @@ const toUser = (r: any): User =>
     role: r.role ?? "member",
     buddyId: r.buddy_id ?? null,
     joinedAt: r.joined_at ?? new Date().toISOString(),
+    avatarUrl: r.avatar_url ?? undefined,
+    bio: r.bio ?? undefined,
+    goal: r.goal ?? undefined,
+    routine: r.routine ?? undefined,
   });
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -254,11 +258,41 @@ export function createSupabaseRepository(): HabitRepository {
     async upsertProfile(user: User) {
       // `role` is intentionally not writable here — only an admin (enforced by
       // RLS) may change it, via adminUpdateUser below.
-      await sb.from("profiles").update({
+      // The intro fields are only sent when they are set, so an update that does
+      // not know about them (and a database that has not been migrated yet)
+      // can never wipe or trip over them. An empty string clears a field.
+      const optional: Record<string, unknown> = {};
+      if (user.avatarUrl !== undefined) optional.avatar_url = user.avatarUrl || null;
+      if (user.bio !== undefined) optional.bio = user.bio || null;
+      if (user.goal !== undefined) optional.goal = user.goal || null;
+      if (user.routine !== undefined) optional.routine = Object.keys(user.routine).length ? user.routine : null;
+
+      const { error } = await sb.from("profiles").update({
         display_name: user.name,
         level: user.level,
         buddy_id: user.buddyId ?? null,
+        ...optional,
       }).eq("id", user.id);
+      // Throwing lets the store roll back the on-screen change.
+      if (error) throw new Error(error.message);
+    },
+
+    async uploadAvatar(userId: UserId, image: Blob) {
+      // A new file name each time, so a changed picture is never served from cache.
+      const path = `${userId}/avatar-${Date.now()}.jpg`;
+      const bucket = sb.storage.from("avatars");
+      const { error } = await bucket.upload(path, image, { contentType: "image/jpeg", cacheControl: "31536000" });
+      if (error) throw new Error(error.message);
+
+      // Tidy up older pictures. Best effort: a leftover file is harmless.
+      try {
+        const { data: files } = await bucket.list(userId);
+        const old = (files ?? []).map((f) => `${userId}/${f.name}`).filter((p) => p !== path);
+        if (old.length) await bucket.remove(old);
+      } catch {
+        /* ignore */
+      }
+      return bucket.getPublicUrl(path).data.publicUrl;
     },
 
     async adminUpdateUser(user: User) {

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { CalendarRange, Check, Flame, LayoutGrid, ListChecks, LogOut, Medal, MoreHorizontal, Rocket, ShieldCheck, Trophy, Users2, Utensils, X } from "lucide-react";
+import { CalendarRange, Check, Flame, LayoutGrid, ListChecks, LogOut, Medal, MoreHorizontal, Rocket, ShieldCheck, Trophy, UserRound, Users2, Utensils, X } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { ROUTES, type Route } from "@/lib/useRoute";
 import { useAllProfiles, useApp, useCurrentProfile, useIsAdmin } from "@/lib/store";
@@ -19,6 +19,7 @@ const NAV: Record<Route, { label: string; short: string; icon: LucideIcon }> = {
   progress: { label: "Progress", short: "Progress", icon: Flame },
   together: { label: "Together", short: "Together", icon: Users2 },
   goals: { label: "Goals", short: "Goals", icon: Trophy },
+  profile: { label: "Profile & Community", short: "Profile", icon: UserRound },
   admin: { label: "Cohort admin", short: "Admin", icon: ShieldCheck },
 };
 
@@ -136,10 +137,13 @@ export function AppShell({
         <div className="mt-auto space-y-3">
           {authed ? (
             <div className="rounded-xl border border-border p-2">
-              <div className="flex items-center gap-2.5 rounded-lg px-2 py-2">
+              <a
+                href="#/profile"
+                className="flex items-center gap-2.5 rounded-lg px-2 py-2 transition-colors hover:bg-accent/60 focus-ring"
+              >
                 <Avatar user={me} size={26} />
                 <span className="min-w-0 flex-1 truncate text-sm font-medium">{me.shortName}</span>
-              </div>
+              </a>
               <button
                 onClick={() => void signOut()}
                 className="flex w-full items-center gap-2.5 rounded-lg px-2 py-2 text-left text-sm text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-ring"
@@ -186,7 +190,9 @@ export function AppShell({
 
           <div className="flex items-center gap-1.5">
             {authed ? (
-              <Avatar user={me} size={30} />
+              <a href="#/profile" aria-label="My profile" className="rounded-full focus-ring">
+                <Avatar user={me} size={30} />
+              </a>
             ) : (
               /* Two users only, so a straight toggle beats a dropdown. */
               <div className="flex items-center gap-1 rounded-full bg-secondary p-1">

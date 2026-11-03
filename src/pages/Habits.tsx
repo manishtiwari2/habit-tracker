@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Flame, Lock, Pencil, Plus } from "lucide-react";
+import { ArrowDown, ArrowUp, Flame, Layers, Lock, Pencil, Plus } from "lucide-react";
 import type { Habit } from "@/lib/types";
 import { useApp, useCurrentProfile } from "@/lib/store";
 import { allHabits, completionSet, currentStreak, habitStatsForMonth } from "@/lib/stats";
@@ -11,6 +11,7 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Meter } from "@/components/common/Meter";
 import { HabitDialog } from "@/components/habits/HabitDialog";
+import { RoutineMixDialog } from "@/components/habits/RoutineMixDialog";
 import { PersonalCommitmentsSection } from "@/components/commitments/PersonalCommitmentsSection";
 import { cn, pct } from "@/lib/utils";
 
@@ -31,6 +32,7 @@ export function Habits() {
   const [activeTab, setActiveTab] = useState<"habits" | "commitments">("habits");
   const [editing, setEditing] = useState<Habit | undefined>();
   const [open, setOpen] = useState(false);
+  const [mixOpen, setMixOpen] = useState(false);
 
   const me = useCurrentProfile();
   // Personal Commitments are a private, admin-only surface for now.
@@ -202,18 +204,28 @@ export function Habits() {
                 {active.length} active{paused.length ? ` · ${paused.length} paused` : ""}
               </p>
             </div>
-            <Button size="sm" onClick={openNew}>
-              <Plus /> New habit
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" onClick={() => setMixOpen(true)}>
+                <Layers /> Mix a routine
+              </Button>
+              <Button size="sm" onClick={openNew}>
+                <Plus /> New habit
+              </Button>
+            </div>
           </header>
 
           {rows.length === 0 ? (
             <Card>
               <CardContent className="flex flex-col items-center gap-3 py-16 text-center">
                 <p className="text-sm text-muted-foreground">Nothing here yet.</p>
-                <Button size="sm" onClick={openNew}>
-                  <Plus /> Add your first habit
-                </Button>
+                <div className="flex flex-wrap justify-center gap-2">
+                  <Button size="sm" onClick={openNew}>
+                    <Plus /> Add your first habit
+                  </Button>
+                  <Button size="sm" variant="outline" onClick={() => setMixOpen(true)}>
+                    <Layers /> Mix a routine
+                  </Button>
+                </div>
               </CardContent>
             </Card>
           ) : (
@@ -230,6 +242,7 @@ export function Habits() {
           ) : null}
 
           <HabitDialog open={open} onOpenChange={setOpen} habit={editing} />
+          <RoutineMixDialog open={mixOpen} onOpenChange={setMixOpen} />
         </>
       )}
     </div>

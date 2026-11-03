@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { ArrowRight, Flame } from "lucide-react";
-import { useApp, useCohortScores, useCurrentProfile } from "@/lib/store";
-import { STREAK_TIERS, buildLeaderboard, currentWeekKey, streakMultiplier } from "@/lib/scoring";
+import { useApp, useCohortScores, useCohortWeekScores, useCurrentProfile } from "@/lib/store";
+import { STREAK_TIERS, buildLeaderboard, currentChallengeWeek, streakMultiplier } from "@/lib/scoring";
 import { CHALLENGE_LENGTH, LEVELS, P30_START, p30DayNumber } from "@/lib/p30";
 import { todayISO } from "@/lib/date";
 import { Button } from "@/components/ui/button";
@@ -18,10 +18,12 @@ const TIERS_ASCENDING = [...STREAK_TIERS].reverse();
 export function Scoreboard({ navigate }: { navigate: (r: Route) => void }) {
   const users = useApp((s) => s.data.users);
   const scores = useCohortScores();
+  const week = useMemo(() => currentChallengeWeek(), []);
+  const weekScores = useCohortWeekScores(week);
   const me = useCurrentProfile();
 
   const view = useMemo(() => {
-    const rows = buildLeaderboard(users, scores, currentWeekKey());
+    const rows = buildLeaderboard(users, scores, weekScores);
     const index = rows.findIndex((r) => r.userId === me.id);
     const mine = scores[me.id];
     const streak = mine?.currentStreak ?? 0;
@@ -34,7 +36,7 @@ export function Scoreboard({ navigate }: { navigate: (r: Route) => void }) {
       multiplier: streakMultiplier(streak),
       next: TIERS_ASCENDING.find((t) => t.minStreak > streak),
     };
-  }, [users, scores, me.id]);
+  }, [users, scores, weekScores, me.id]);
 
   const today = todayISO();
   const day = p30DayNumber(today);
@@ -51,7 +53,7 @@ export function Scoreboard({ navigate }: { navigate: (r: Route) => void }) {
         </div>
 
         <div className="mt-3 text-[11.5px] font-extrabold uppercase tracking-[0.14em] text-muted-foreground">
-          Your rank this week
+          Your rank · week {week}
         </div>
         <div className="text-[88px] font-black leading-[0.9] tracking-[-0.06em] text-primary tnum">
           <span className="mr-0.5 text-[28px] tracking-normal text-muted-foreground">#</span>

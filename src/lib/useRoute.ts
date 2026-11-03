@@ -1,11 +1,18 @@
 import { useCallback, useEffect, useState } from "react";
 
-export const ROUTES = ["today", "challenge", "badges", "leaderboard", "calories", "tracker", "habits", "progress", "together", "goals", "admin"] as const;
+export const ROUTES = ["today", "challenge", "badges", "leaderboard", "calories", "tracker", "habits", "progress", "together", "goals", "profile", "admin"] as const;
 export type Route = (typeof ROUTES)[number];
 
-function parse(): Route {
+/** The part of the hash after "#/", split into the page name and its ?query. */
+function readHash(): { path: string; query: URLSearchParams } {
   const raw = window.location.hash.replace(/^#\/?/, "");
-  return (ROUTES as readonly string[]).includes(raw) ? (raw as Route) : "today";
+  const [path, search = ""] = raw.split("?");
+  return { path, query: new URLSearchParams(search) };
+}
+
+function parse(): Route {
+  const { path } = readHash();
+  return (ROUTES as readonly string[]).includes(path) ? (path as Route) : "today";
 }
 
 /**
@@ -29,4 +36,22 @@ export function useRoute(): [Route, (r: Route) => void] {
   }, []);
 
   return [route, navigate];
+}
+
+/** One ?name=value from the hash, e.g. the person whose profile is open. */
+export function useHashParam(name: string): string | null {
+  const [value, setValue] = useState<string | null>(() => readHash().query.get(name));
+
+  useEffect(() => {
+    const onHash = () => setValue(readHash().query.get(name));
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [name]);
+
+  return value;
+}
+
+/** The link that opens a person's profile. */
+export function profileHref(userId: string): string {
+  return `#/profile?u=${encodeURIComponent(userId)}`;
 }

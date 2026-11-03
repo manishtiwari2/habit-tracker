@@ -3,7 +3,7 @@ import { Trash2 } from "lucide-react";
 import type { CategoryId, Frequency, Habit } from "@/lib/types";
 import { CATEGORIES } from "@/lib/categories";
 import { useApp } from "@/lib/store";
-import { DOW_LABEL } from "@/lib/date";
+import { DOW_LABEL, todayISO } from "@/lib/date";
 import {
   Dialog,
   DialogContent,
@@ -38,7 +38,14 @@ const BLANK = {
   daysOfWeek: [1, 2, 3, 4, 5],
   targetDays: 30,
   active: true,
+  // Filled in when the dialog opens, so it is always today's date and never stale.
+  startDate: "",
 };
+
+/** A real calendar date in YYYY-MM-DD form that is not in the future. */
+function isValidStart(iso: string): boolean {
+  return /^\d{4}-\d{2}-\d{2}$/.test(iso) && !Number.isNaN(Date.parse(iso)) && iso <= todayISO();
+}
 
 export function HabitDialog({
   open,
@@ -73,9 +80,10 @@ export function HabitDialog({
           habit.frequency.kind === "weekly" ? habit.frequency.daysOfWeek : BLANK.daysOfWeek,
         targetDays: habit.targetDays,
         active: habit.active,
+        startDate: (habit.createdAt || "").slice(0, 10) || todayISO(),
       });
     } else {
-      setForm(BLANK);
+      setForm({ ...BLANK, startDate: todayISO() });
     }
   }, [open, habit]);
 
@@ -89,8 +97,10 @@ export function HabitDialog({
         ? { kind: "custom", timesPerMonth: form.targetDays }
         : { kind: "daily" };
 
+  const startOk = isValidStart(form.startDate);
   const canSave =
     form.name.trim().length > 0 &&
+    startOk &&
     (form.kind !== "weekly" || form.daysOfWeek.length > 0);
 
   const onSave = () => {
@@ -107,7 +117,11 @@ export function HabitDialog({
       active: form.active,
       sortOrder:
         habit?.sortOrder ?? habits.filter((h) => h.userId === currentUserId).length,
-      createdAt: habit?.createdAt ?? new Date().toISOString(),
+      // Keep the original timestamp unless the start date was changed.
+      createdAt:
+        habit && form.startDate === (habit.createdAt || "").slice(0, 10)
+          ? habit.createdAt
+          : `${form.startDate}T00:00:00.000Z`,
     };
     void saveHabit(next);
     onOpenChange(false);
@@ -168,6 +182,21 @@ export function HabitDialog({
               placeholder="Ten pages minimum, any book."
               onChange={(e) => set("description", e.target.value)}
             />
+          </Field>
+
+          <Field
+            label="Started on"
+            hint="Already been doing this? Pick the day you began, then tick the earlier days on the tracker. Your streak counts from this date."
+          >
+            <Input
+              type="date"
+              max={todayISO()}
+              value={form.startDate}
+              onChange={(e) => set("startDate", e.target.value)}
+            />
+            {!startOk ? (
+              <p className="mt-1 text-[12px] text-destructive">Pick a date that is today or earlier.</p>
+            ) : null}
           </Field>
 
           <div className="grid gap-4 sm:grid-cols-2">

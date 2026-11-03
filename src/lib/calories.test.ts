@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { FoodEntry } from "./types";
 import {
+  FOODS,
   bmi,
   bmr,
   calorieTarget,
   dayTotal,
+  kcalForAmount,
+  kcalPer100,
   mealTotals,
   recentTotals,
   searchFoods,
@@ -111,7 +114,61 @@ describe("targetStatus", () => {
   });
 });
 
+describe("food list", () => {
+  it("has well over a hundred foods", () => {
+    expect(FOODS.length).toBeGreaterThan(100);
+  });
+
+  it("has unique ids and sensible numbers on every food", () => {
+    const ids = FOODS.map((f) => f.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const f of FOODS) {
+      expect(f.name.length).toBeGreaterThan(0);
+      expect(f.grams).toBeGreaterThan(0);
+      expect(f.kcal).toBeGreaterThanOrEqual(0);
+      // Nothing is denser than pure fat (about 900 kcal per 100 g).
+      expect(kcalPer100(f)).toBeLessThanOrEqual(900);
+    }
+  });
+});
+
+describe("kcalPer100", () => {
+  it("scales a serving up to 100 g", () => {
+    expect(kcalPer100({ kcal: 100, grams: 40 })).toBe(250); // a roti
+    expect(kcalPer100({ kcal: 884, grams: 100 })).toBe(884);
+  });
+});
+
+describe("kcalForAmount", () => {
+  it("multiplies servings by calories per serving", () => {
+    expect(kcalForAmount("serving", 100, 3)).toBe(300);
+    expect(kcalForAmount("serving", 100, 1.5)).toBe(150);
+  });
+
+  it("works out grams from calories per 100 g", () => {
+    expect(kcalForAmount("g", 265, 150)).toBe(398); // 150 g of paneer
+    expect(kcalForAmount("g", 884, 10)).toBe(88); // a spoonful of oil
+  });
+
+  it("agrees across units for the same portion", () => {
+    const roti = { kcal: 100, grams: 40 };
+    expect(kcalForAmount("g", kcalPer100(roti), 80)).toBe(kcalForAmount("serving", roti.kcal, 2));
+  });
+
+  it("is not a number for empty, zero or negative input", () => {
+    expect(kcalForAmount("g", 265, 0)).toBeNaN();
+    expect(kcalForAmount("serving", 100, -1)).toBeNaN();
+    expect(kcalForAmount("g", Number.NaN, 100)).toBeNaN();
+    expect(kcalForAmount("serving", -5, 1)).toBeNaN();
+  });
+});
+
 describe("searchFoods", () => {
+  it("puts names that start with the text first", () => {
+    const names = searchFoods("milk", 20).map((f) => f.name);
+    expect(names[0].toLowerCase().startsWith("milk")).toBe(true);
+  });
+
   it("finds foods case-insensitively", () => {
     expect(searchFoods("ROTI").some((f) => f.id === "roti")).toBe(true);
     expect(searchFoods("zzzz")).toEqual([]);

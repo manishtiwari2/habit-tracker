@@ -24,6 +24,7 @@ import {
   p30Week,
   winsCount,
 } from "@/lib/p30";
+import { winTexts } from "@/lib/routine";
 import { todayISO } from "@/lib/date";
 import { Card, CardContent, CardLabel, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -217,7 +218,9 @@ export function Challenge() {
       nonNegotiables: { ...draft.nonNegotiables, [id]: !draft.nonNegotiables[id] },
     });
 
-  const winDefs = draft.badDay ? LEVELS.starter.wins : LEVELS[draft.level].wins;
+  // A custom routine can take any single win from another level; a bad day is
+  // always the Starter version of everything.
+  const winDefs = draft.badDay ? LEVELS.starter.wins : winTexts({ level: draft.level, routine: me.routine });
   const journalCount = draft.badDay || draft.level === "starter" ? 1 : JOURNAL_QUESTIONS.length;
 
   return (
