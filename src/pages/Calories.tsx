@@ -26,6 +26,14 @@ import { cn } from "@/lib/utils";
 const SELECT_CLASS =
   "h-10 w-full rounded-xl border border-border bg-background px-3 text-[13.5px] focus-ring";
 
+/** Colour of each meal in the day bar, as CSS variable names. */
+const MEAL_COLOR: Record<MealKind, string> = {
+  breakfast: "--primary",
+  lunch: "--accent-2",
+  snack: "--accent-9",
+  dinner: "--accent-1",
+};
+
 const kcal = (n: number) => n.toLocaleString("en-IN");
 
 /** A text box value as a number, or NaN when empty or not a number. */
@@ -49,7 +57,7 @@ export function Calories() {
   const week = useMemo(() => recentTotals(log, userId, today, 7), [log, userId, today]);
   const weekMax = Math.max(target ?? 0, ...week.map((d) => d.total), 1);
 
-  const pct = target ? Math.min(100, Math.round((total / target) * 100)) : 0;
+  const barScale = Math.max(target ?? 0, total, 1);
   const diff = target ? target - total : 0;
 
   return (
@@ -61,7 +69,7 @@ export function Calories() {
           </div>
           <div>
             <p className="text-[12.5px] font-medium text-muted-foreground">Fuel · private to you</p>
-            <h1 className="text-[24px] font-bold leading-tight tracking-tight sm:text-[28px]">Calories</h1>
+            <h1 className="text-[28px] font-black uppercase leading-none tracking-tight sm:text-[32px]">Calories</h1>
           </div>
         </div>
 
@@ -96,7 +104,7 @@ export function Calories() {
         <CardContent className="space-y-3 p-4 sm:p-5">
           <div className="flex items-end justify-between gap-3">
             <div>
-              <div className="text-[34px] font-extrabold leading-none tnum">{kcal(total)}</div>
+              <div className="text-[64px] font-black leading-[0.9] tracking-[-0.05em] tnum">{kcal(total)}</div>
               <div className="mt-1 text-[12px] font-medium text-muted-foreground">
                 kcal eaten{target ? ` · target ${kcal(target)}` : ""}
               </div>
@@ -119,37 +127,38 @@ export function Calories() {
             ) : null}
           </div>
 
-          {target ? (
-            <div
-              className="h-2.5 overflow-hidden rounded-full bg-secondary"
-              role="progressbar"
-              aria-valuenow={pct}
-              aria-valuemin={0}
-              aria-valuemax={100}
-              aria-label="Calories eaten compared to target"
-            >
-              <div
-                className={cn(
-                  "h-full rounded-full transition-all",
-                  status === "over" ? "bg-destructive" : "bg-[hsl(var(--success))]",
-                )}
-                style={{ width: `${pct}%` }}
-              />
-            </div>
-          ) : (
+          {target ? null : (
             <p className="rounded-xl bg-primary/10 p-3 text-[12.5px] leading-relaxed text-primary">
               Work out your daily target with the calculator below to see how today compares.
             </p>
           )}
 
-          <div className="grid grid-cols-4 gap-2 pt-1">
+          {/* One bar split by meal, scaled to the target (or to the total once it goes over). */}
+          <div
+            className="flex h-[18px] gap-[3px] overflow-hidden rounded-md bg-secondary"
+            role="img"
+            aria-label="Calories by meal"
+          >
             {MEALS.map((m) => (
-              <div key={m.id} className="rounded-xl bg-secondary/60 px-2 py-2 text-center">
-                <div className="text-[16px]" aria-hidden="true">
-                  {m.emoji}
+              <i
+                key={m.id}
+                className="block h-full transition-all"
+                style={{ width: `${(meals[m.id] / barScale) * 100}%`, background: `hsl(var(${MEAL_COLOR[m.id]}))` }}
+              />
+            ))}
+          </div>
+          <div className="flex justify-between gap-2">
+            {MEALS.map((m) => (
+              <div key={m.id} className="min-w-0">
+                <div className="flex items-center gap-1.5 whitespace-nowrap text-[10px] font-extrabold uppercase tracking-[0.03em] text-muted-foreground">
+                  <i
+                    aria-hidden="true"
+                    className="size-2 shrink-0 rounded-[2px]"
+                    style={{ background: `hsl(var(${MEAL_COLOR[m.id]}))` }}
+                  />
+                  {m.label}
                 </div>
-                <div className="text-[13px] font-bold tnum">{kcal(meals[m.id])}</div>
-                <div className="text-[10.5px] text-muted-foreground">{m.label}</div>
+                <div className="text-[16px] font-black tnum">{kcal(meals[m.id])}</div>
               </div>
             ))}
           </div>

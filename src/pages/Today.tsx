@@ -30,6 +30,7 @@ import { Meter } from "@/components/common/Meter";
 import { Avatar } from "@/components/common/Avatar";
 import { HabitCheckRow } from "@/components/today/HabitCheckRow";
 import { TodayTasksCard } from "@/components/today/TodayTasksCard";
+import { Scoreboard } from "@/components/today/Scoreboard";
 import type { Route } from "@/lib/useRoute";
 import { pct } from "@/lib/utils";
 
@@ -89,10 +90,12 @@ export function Today({ navigate }: { navigate: (r: Route) => void }) {
       {/* ---------------------------------------------------------------- */}
       <header className="animate-fade-up">
         <p className="text-[12.5px] font-medium text-muted-foreground">{longDate(today)}</p>
-        <h1 className="mt-1 text-[26px] font-bold leading-tight tracking-tight sm:text-[32px]">
+        <h1 className="mt-1 text-[26px] font-black uppercase leading-tight tracking-tight sm:text-[32px]">
           {greeting(me.shortName)}
         </h1>
       </header>
+
+      <Scoreboard navigate={navigate} />
 
       {/* ---------------------------------------------------------------- */}
       {/* Hero: the ring answers "where am I", the list is what you act on   */}

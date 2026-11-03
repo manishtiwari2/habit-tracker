@@ -43,7 +43,8 @@ export function getSupabase(): SupabaseClient {
   }
   if (!client) {
     client = createClient(URL!, ANON_KEY!, {
-      auth: { persistSession: true, autoRefreshToken: true },
+      // PKCE keeps the sign-in code in the query string, away from the #/route hash.
+      auth: { persistSession: true, autoRefreshToken: true, flowType: "pkce" },
     });
   }
   return client;

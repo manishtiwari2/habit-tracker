@@ -36,6 +36,8 @@ interface AuthState {
   init: () => Promise<void>;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string, name: string, level: Level) => Promise<void>;
+  /** Redirects to Google. The session is picked up when Google sends you back. */
+  signInWithGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
 }
 
@@ -225,6 +227,32 @@ export const useAuth = create<AuthState>((set) => ({
     const id = data.session.user.id;
     await ensureHostedProfile(id, cleanEmail, { name: cleanName, level });
     set({ status: "signed-in", userId: id, email: cleanEmail });
+  },
+
+  async signInWithGoogle() {
+    set({ error: null, notice: null });
+
+    if (!isSupabaseConfigured()) {
+      set({ error: "Google sign-in needs the online database, so it is not available in offline demo mode." });
+      return;
+    }
+    const configProblem = supabaseConfigProblem();
+    if (configProblem) {
+      set({ error: configProblem });
+      return;
+    }
+
+    const { error } = await getSupabase().auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: window.location.origin },
+    });
+    if (error) {
+      set({
+        error: /not enabled|unsupported provider/i.test(error.message)
+          ? "Google sign-in is not switched on yet. Please use email for now."
+          : error.message,
+      });
+    }
   },
 
   async signOut() {
