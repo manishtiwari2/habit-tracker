@@ -1,7 +1,7 @@
 -- =============================================================================
 -- Project 30 — 0002: launch hardening
 --
--- Run after 0001_init.sql, in the Supabase SQL editor. Safe to re-run.
+-- Run after 20261101000000_init.sql, in the Supabase SQL editor. Safe to re-run.
 --
 -- What this fixes:
 --   1. Members can no longer edit their own banned / joined_at / email / role,

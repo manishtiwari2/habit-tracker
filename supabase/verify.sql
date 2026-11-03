@@ -11,11 +11,12 @@
 --   · query 4 — includes profiles_select, encouragements_select, check_ins_all
 --   · query 5 — one row: handle_new_user
 --   · query 7 — uuid / uuid / uuid, app_users_still_present = false
+--   · query 8 — see the expected values printed above it
 --
--- If anything is missing, re-run the whole of supabase/schema.sql. It is written
--- to be safely re-runnable (create-if-not-exists, drop-policy-then-create,
--- create-or-replace) and contains no drop-table / delete / truncate, so existing
--- rows are never touched.
+-- If anything is missing, re-run the files in supabase/migrations, in order. They
+-- are written to be safely re-runnable (create-if-not-exists, drop-policy-then-
+-- create, create-or-replace) and contain no drop-table / delete / truncate on
+-- your data, so existing rows are never touched.
 --
 -- ONE EXCEPTION, checked by query 7 below: the two-person schema stored user ids
 -- as `text` and referenced `app_users`. The cohort schema uses `uuid` everywhere.
@@ -85,6 +86,20 @@ select
       and column_name = 'from_user_id')                                  as encouragements_from,
   to_regclass('public.app_users') is not null                            as app_users_still_present,
   to_regclass('public.profiles')  is not null                            as profiles_present;
+
+-- 8. Launch hardening (migration 20261103000000). All must read as shown:
+--    leaderboard_view = true, settings_table = true, settings_rows = 1,
+--    profile_guard = true, checkin_validation = true, old_view_gone = true,
+--    anon_grants = 0 (logged-out callers can read nothing).
+select
+  to_regclass('public.leaderboard_checkins') is not null                    as leaderboard_view,
+  to_regclass('public.challenge_settings')   is not null                    as settings_table,
+  (select count(*) from public.challenge_settings)                          as settings_rows,
+  exists (select 1 from pg_trigger where tgname = 'profiles_guard_update')  as profile_guard,
+  exists (select 1 from pg_trigger where tgname = 'check_ins_validate')     as checkin_validation,
+  to_regclass('public.monthly_progress') is null                            as old_view_gone,
+  (select count(*) from information_schema.role_table_grants
+    where grantee = 'anon' and table_schema = 'public')                     as anon_grants;
 
 -- Resolving that case means dropping the legacy tables first, which deletes the
 -- two-person demo history. Deliberately left commented out — read it before using.

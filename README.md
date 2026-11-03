@@ -74,7 +74,7 @@ src/
     charts/             Heatmap, shared ChartTooltip
   pages/                one file per route above
 supabase/
-  migrations/           run in order: 0001_init.sql (tables, RLS), 0002_launch_hardening.sql
+  migrations/           run in order: 20261101000000_init.sql (tables, RLS), 20261103000000_launch_hardening.sql
   verify.sql            read-only audit of what the live database actually has
   cron.sql              nightly reminder schedule (pg_cron → Edge Function)
   functions/daily-reminder/   cohort nudge emails + admin digest
@@ -155,7 +155,7 @@ so the UI doesn't offer it.
 
 At [supabase.com](https://supabase.com) → **New project**. Then, in **SQL Editor** → **New
 query**, paste and **Run** each file in `supabase/migrations/`, in order:
-`0001_init.sql`, then `0002_launch_hardening.sql`. Later changes ship as new numbered files.
+`20261101000000_init.sql`, then `20261103000000_launch_hardening.sql`. Later changes ship as new files with a newer timestamp.
 
 Expect `Success. No rows returned`. `NOTICE: policy ... does not exist, skipping` lines
 are normal — the scripts are written to be safely re-run, and contain no `drop table`,
