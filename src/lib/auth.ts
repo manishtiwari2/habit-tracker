@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import type { Level, UserId } from "./types";
-import { getSupabase, isSupabaseConfigured } from "./supabaseClient";
+import { getSupabase, isSupabaseConfigured, supabaseConfigProblem } from "./supabaseClient";
 import { getRepository } from "./repository";
 import { makeUser, nameFromEmail } from "./utils";
 
@@ -60,6 +60,25 @@ function writeStoredLocal(value: StoredLocalAuth) {
   }
 }
 
+/** How long to wait for a saved session before giving up and asking for a sign-in. */
+const SESSION_TIMEOUT_MS = 8000;
+
+function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(`Timed out after ${ms} ms`)), ms);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
 export const useAuth = create<AuthState>((set) => ({
   status: "loading",
   userId: null,
@@ -86,6 +105,12 @@ export const useAuth = create<AuthState>((set) => ({
       return;
     }
 
+    const configProblem = supabaseConfigProblem();
+    if (configProblem) {
+      set({ status: "signed-out", userId: null, email: null, error: configProblem, notice: null });
+      return;
+    }
+
     const sb = getSupabase();
 
     const apply = async (session: { user: { id: string; email?: string } } | null) => {
@@ -98,12 +123,28 @@ export const useAuth = create<AuthState>((set) => ({
       set({ status: "signed-in", userId: session.user.id, email, error: null, notice: null });
     };
 
-    const { data } = await sb.auth.getSession();
-    await apply(data.session);
-
+    // Listen first, so a session that arrives late (for example once another
+    // tab releases the auth lock) still signs you in. The callback is not
+    // awaited on purpose: supabase-js holds a lock while callbacks run.
     sb.auth.onAuthStateChange((_event, session) => {
-      void apply(session);
+      apply(session).catch((err) => console.error("Auth state change failed", err));
     });
+
+    // Restoring a saved session talks to the network. If it throws or stalls,
+    // show the sign-in page instead of an endless "Checking your session…".
+    try {
+      const { data } = await withTimeout(sb.auth.getSession(), SESSION_TIMEOUT_MS);
+      await withTimeout(apply(data.session), SESSION_TIMEOUT_MS);
+    } catch (err) {
+      console.error("Could not restore the saved session", err);
+      set({
+        status: "signed-out",
+        userId: null,
+        email: null,
+        error: null,
+        notice: "We couldn't restore your session. Please sign in again.",
+      });
+    }
   },
 
   async signIn(email, password) {
@@ -117,6 +158,12 @@ export const useAuth = create<AuthState>((set) => ({
       await getRepository().upsertProfile(makeUser({ id, name, email: cleanEmail }));
       writeStoredLocal({ id, email: cleanEmail, name, level: "starter" });
       set({ status: "signed-in", userId: id, email: cleanEmail });
+      return;
+    }
+
+    const configProblem = supabaseConfigProblem();
+    if (configProblem) {
+      set({ error: configProblem });
       return;
     }
 
@@ -144,6 +191,12 @@ export const useAuth = create<AuthState>((set) => ({
       );
       writeStoredLocal({ id, email: cleanEmail, name: cleanName, level });
       set({ status: "signed-in", userId: id, email: cleanEmail });
+      return;
+    }
+
+    const configProblem = supabaseConfigProblem();
+    if (configProblem) {
+      set({ error: configProblem });
       return;
     }
 

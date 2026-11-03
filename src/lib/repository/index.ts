@@ -1,4 +1,4 @@
-import type { AppData, Baseline, CheckIn, Encouragement, GalleryPhoto, Habit, Mood, P30Commitment, PairGoal, User, UserId } from "../types";
+import type { AppData, Baseline, CalorieSettings, CheckIn, Encouragement, FoodEntry, GalleryPhoto, Habit, Mood, P30Commitment, PairGoal, User, UserId } from "../types";
 import { localRepository } from "./local";
 import { createSupabaseRepository } from "./supabase";
 import { isSupabaseConfigured } from "../supabaseClient";
@@ -48,6 +48,11 @@ export interface HabitRepository {
   upsertCheckIn(checkIn: CheckIn): Promise<void>;
   upsertCommitment(commitment: P30Commitment): Promise<void>;
   upsertBaseline(baseline: Baseline): Promise<void>;
+
+  /** Calorie tracker: private food log and the settings behind the daily target. */
+  addFoodEntry(entry: FoodEntry): Promise<void>;
+  deleteFoodEntry(entryId: string): Promise<void>;
+  upsertCalorieSettings(settings: CalorieSettings): Promise<void>;
 
   /** Push updates from the other user. Returns an unsubscribe function. */
   subscribe?(onChange: (data: AppData) => void): () => void;

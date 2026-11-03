@@ -4,7 +4,9 @@ import type {
   AppData,
   Baseline,
   BaselinePhase,
+  CalorieSettings,
   CheckIn,
+  FoodEntry,
   Encouragement,
   GalleryPhoto,
   Habit,
@@ -37,6 +39,8 @@ const EMPTY: AppData = {
   checkIns: [],
   commitments: {},
   baselines: [],
+  foodLogs: [],
+  calorieSettings: {},
 };
 
 /** Stand-in so a missing profile never crashes the UI. Cached per id for a stable reference. */
@@ -95,6 +99,10 @@ interface AppState {
   saveCheckIn: (checkIn: CheckIn) => Promise<void>;
   saveCommitment: (commitment: P30Commitment) => Promise<void>;
   saveBaseline: (baseline: Baseline) => Promise<void>;
+  /** Calorie tracker (private to the current user). */
+  addFood: (entry: Omit<FoodEntry, "id" | "userId" | "createdAt">) => Promise<void>;
+  removeFood: (entryId: string) => Promise<void>;
+  saveCalorieSettings: (settings: Omit<CalorieSettings, "userId" | "updatedAt">) => Promise<void>;
   /** Change level (up or sideways, never down) on the profile + commitment. */
   setLevel: (level: Level) => Promise<void>;
 
@@ -465,6 +473,55 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
 
+  async addFood(fields) {
+    const { data, currentUserId } = get();
+    const previous = data;
+    const entry: FoodEntry = {
+      ...fields,
+      id: uid(),
+      userId: currentUserId,
+      name: fields.name.trim().slice(0, 80),
+      calories: Math.max(0, Math.min(5000, Math.round(fields.calories))),
+      createdAt: new Date().toISOString(),
+    };
+    set({ data: { ...data, foodLogs: [...(data.foodLogs || []), entry] } });
+    try {
+      await getRepository().addFoodEntry(entry);
+    } catch (err) {
+      console.error("Failed to save food entry, rolling back", err);
+      set({ data: previous });
+    }
+  },
+
+  async removeFood(entryId) {
+    const { data } = get();
+    const previous = data;
+    set({ data: { ...data, foodLogs: (data.foodLogs || []).filter((e) => e.id !== entryId) } });
+    try {
+      await getRepository().deleteFoodEntry(entryId);
+    } catch (err) {
+      console.error("Failed to delete food entry, rolling back", err);
+      set({ data: previous });
+    }
+  },
+
+  async saveCalorieSettings(fields) {
+    const { data, currentUserId } = get();
+    const previous = data;
+    const settings: CalorieSettings = {
+      ...fields,
+      userId: currentUserId,
+      updatedAt: new Date().toISOString(),
+    };
+    set({ data: { ...data, calorieSettings: { ...(data.calorieSettings || {}), [currentUserId]: settings } } });
+    try {
+      await getRepository().upsertCalorieSettings(settings);
+    } catch (err) {
+      console.error("Failed to save calorie settings, rolling back", err);
+      set({ data: previous });
+    }
+  },
+
   async setLevel(level) {
     const { data, currentUserId } = get();
     // Never downgrade mid-challenge.
@@ -542,6 +599,17 @@ export const useMyBaseline = (phase: BaselinePhase): Baseline | undefined =>
       (b) => b.userId === s.currentUserId && b.phase === phase,
     ),
   );
+
+/** The current user's food log (recent days). */
+export const useMyFoodLog = (): FoodEntry[] => {
+  const foodLogs = useApp((s) => s.data.foodLogs);
+  const currentUserId = useApp((s) => s.currentUserId);
+  return useMemo(() => (foodLogs || []).filter((e) => e.userId === currentUserId), [foodLogs, currentUserId]);
+};
+
+/** The current user's height, weight and goal, if they have set them. */
+export const useMyCalorieSettings = (): CalorieSettings | undefined =>
+  useApp((s) => s.data.calorieSettings?.[s.currentUserId]);
 
 /* -------------------------------------------------------------------------- */
 /* Derived scoring (points · streaks · badges) — recomputed from check-ins     */

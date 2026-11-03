@@ -12,6 +12,27 @@ export function isSupabaseConfigured(): boolean {
   return Boolean(URL && ANON_KEY);
 }
 
+/**
+ * Explains a broken Supabase setup, or returns null when it is fine (or when the
+ * app is simply running offline). Without this check a malformed value, such as
+ * a placeholder pasted into Vercel, crashes the client at startup and the app
+ * sits on "Checking your session…" forever.
+ */
+export function describeSupabaseConfig(url: string | undefined, key: string | undefined): string | null {
+  if (!url && !key) return null;
+  if (!url || !key) {
+    return "This site is misconfigured: set both VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY, then redeploy.";
+  }
+  if (!/^https?:\/\/[^\s"']+$/.test(url.trim())) {
+    return "This site is misconfigured: VITE_SUPABASE_URL is not a valid URL. It should look like https://<project>.supabase.co. Fix it in the Vercel environment variables, then redeploy.";
+  }
+  return null;
+}
+
+export function supabaseConfigProblem(): string | null {
+  return describeSupabaseConfig(URL, ANON_KEY);
+}
+
 let client: SupabaseClient | null = null;
 
 export function getSupabase(): SupabaseClient {

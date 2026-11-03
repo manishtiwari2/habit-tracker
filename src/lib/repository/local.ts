@@ -1,4 +1,4 @@
-import type { AppData, Baseline, CheckIn, Encouragement, GalleryPhoto, Habit, Mood, P30Commitment, PairGoal, User, UserId } from "../types";
+import type { AppData, Baseline, CalorieSettings, CheckIn, Encouragement, FoodEntry, GalleryPhoto, Habit, Mood, P30Commitment, PairGoal, User, UserId } from "../types";
 import { buildSeedData } from "../seed";
 import type { HabitRepository } from "./index";
 
@@ -31,6 +31,8 @@ function read(): AppData | null {
       checkIns: parsed.checkIns ?? [],
       commitments: parsed.commitments ?? {},
       baselines: parsed.baselines ?? [],
+      foodLogs: parsed.foodLogs ?? [],
+      calorieSettings: parsed.calorieSettings ?? {},
     };
   } catch {
     return null;
@@ -196,6 +198,18 @@ export function localRepository(): HabitRepository {
         (b) => !(b.userId === baseline.userId && b.phase === baseline.phase),
       );
       commit({ ...cache, baselines: [...others, baseline] });
+    },
+
+    async addFoodEntry(entry: FoodEntry) {
+      commit({ ...cache, foodLogs: [...(cache.foodLogs || []), entry] });
+    },
+
+    async deleteFoodEntry(entryId: string) {
+      commit({ ...cache, foodLogs: (cache.foodLogs || []).filter((e) => e.id !== entryId) });
+    },
+
+    async upsertCalorieSettings(settings: CalorieSettings) {
+      commit({ ...cache, calorieSettings: { ...(cache.calorieSettings || {}), [settings.userId]: settings } });
     },
 
     subscribe(onChange) {

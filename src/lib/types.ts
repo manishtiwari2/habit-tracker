@@ -241,6 +241,40 @@ export interface AppData {
   commitments?: Record<UserId, P30Commitment>;
   /** Day 0 / Day 30 baselines. */
   baselines?: Baseline[];
+  /** Calorie tracker: the current user's recent food log. Private to its owner. */
+  foodLogs?: FoodEntry[];
+  /** Calorie tracker: height, weight and goal per participant. Private to its owner. */
+  calorieSettings?: Record<UserId, CalorieSettings>;
+}
+
+/* Calorie tracker */
+
+export type MealKind = "breakfast" | "lunch" | "snack" | "dinner";
+export type Sex = "male" | "female";
+export type ActivityLevel = "sedentary" | "light" | "moderate" | "active" | "very_active";
+export type CalorieGoal = "lose" | "maintain" | "gain";
+
+export interface FoodEntry {
+  id: string;
+  userId: UserId;
+  /** ISO calendar day the food was eaten. */
+  date: string;
+  meal: MealKind;
+  name: string;
+  /** Total kcal for this entry (servings already multiplied in). */
+  calories: number;
+  createdAt: string;
+}
+
+export interface CalorieSettings {
+  userId: UserId;
+  sex: Sex;
+  age: number;
+  heightCm: number;
+  weightKg: number;
+  activity: ActivityLevel;
+  goal: CalorieGoal;
+  updatedAt: string;
 }
 
 export interface HabitStats {

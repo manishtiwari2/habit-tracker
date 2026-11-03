@@ -1,4 +1,4 @@
-import type { AppData, Baseline, CheckIn, Encouragement, GalleryPhoto, Habit, Mood, P30Commitment, PairGoal, User, UserId } from "../types";
+import type { AppData, Baseline, CalorieSettings, CheckIn, Encouragement, FoodEntry, GalleryPhoto, Habit, Mood, P30Commitment, PairGoal, User, UserId } from "../types";
 import { getSupabase } from "../supabaseClient";
 import { makeUser } from "../utils";
 import type { HabitRepository } from "./index";
@@ -127,7 +127,9 @@ export function createSupabaseRepository(): HabitRepository {
   }
 
   async function load(): Promise<AppData> {
-    const [profiles, habits, completions, moods, encouragements, photos, goals, checkIns, commitments, baselines] = await Promise.all([
+    // Only the last 35 days of the food log are needed (a week chart plus slack).
+    const foodSince = new Date(Date.now() - 35 * 86_400_000).toISOString().slice(0, 10);
+    const [profiles, habits, completions, moods, encouragements, photos, goals, checkIns, commitments, baselines, foodLogs, calorieSettings] = await Promise.all([
       sb.from("public_profiles").select("*"),
       fetchAll("habits", "user_id", "id").then((data) => ({ data })).catch(() => ({ data: null })),
       fetchAll("habit_completions", "habit_id", "date").then((data) => ({ data })).catch(() => ({ data: null })),
@@ -142,6 +144,12 @@ export function createSupabaseRepository(): HabitRepository {
       loadCheckIns(),
       Promise.resolve(sb.from("commitments").select("*")).catch(() => ({ data: null })),
       Promise.resolve(sb.from("baselines").select("*")).catch(() => ({ data: null })),
+      // These two tables arrive with the calorie-tracker migration; until it is
+      // applied the reads fail and the tracker simply starts empty.
+      Promise.resolve(
+        sb.from("food_logs").select("*").gte("date", foodSince).order("created_at", { ascending: true }).limit(2000),
+      ).catch(() => ({ data: null })),
+      Promise.resolve(sb.from("calorie_settings").select("*")).catch(() => ({ data: null })),
     ]);
 
     return {
@@ -210,6 +218,32 @@ export function createSupabaseRepository(): HabitRepository {
         values: b.values ?? {},
         updatedAt: b.updated_at,
       })),
+      foodLogs: (foodLogs?.data ?? []).map(
+        (f: any): FoodEntry => ({
+          id: f.id,
+          userId: f.user_id,
+          date: f.date,
+          meal: f.meal,
+          name: f.name,
+          calories: f.calories,
+          createdAt: f.created_at,
+        }),
+      ),
+      calorieSettings: Object.fromEntries(
+        (calorieSettings?.data ?? []).map((s: any) => [
+          s.user_id,
+          {
+            userId: s.user_id,
+            sex: s.sex,
+            age: s.age,
+            heightCm: Number(s.height_cm),
+            weightKg: Number(s.weight_kg),
+            activity: s.activity,
+            goal: s.goal,
+            updatedAt: s.updated_at,
+          } satisfies CalorieSettings,
+        ]),
+      ),
     };
   }
 
@@ -444,6 +478,40 @@ export function createSupabaseRepository(): HabitRepository {
         },
         { onConflict: "user_id,phase" },
       );
+    },
+
+    // The calorie writes throw on failure so the store can roll back its
+    // optimistic update (for example when the migration has not been applied).
+    async addFoodEntry(e: FoodEntry) {
+      const { error } = await sb.from("food_logs").insert({
+        id: e.id,
+        user_id: e.userId,
+        date: e.date,
+        meal: e.meal,
+        name: e.name,
+        calories: e.calories,
+        created_at: e.createdAt,
+      });
+      if (error) throw new Error(error.message);
+    },
+
+    async deleteFoodEntry(entryId: string) {
+      const { error } = await sb.from("food_logs").delete().eq("id", entryId);
+      if (error) throw new Error(error.message);
+    },
+
+    async upsertCalorieSettings(s: CalorieSettings) {
+      const { error } = await sb.from("calorie_settings").upsert({
+        user_id: s.userId,
+        sex: s.sex,
+        age: s.age,
+        height_cm: s.heightCm,
+        weight_kg: s.weightKg,
+        activity: s.activity,
+        goal: s.goal,
+        updated_at: s.updatedAt,
+      });
+      if (error) throw new Error(error.message);
     },
 
     subscribe(onChange) {

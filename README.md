@@ -74,8 +74,10 @@ src/
     charts/             Heatmap, shared ChartTooltip
   pages/                one file per route above
 supabase/
-  migrations/           run in order: 20261101000000_init.sql (tables, RLS), 20261103000000_launch_hardening.sql
+  migrations/           run in order: 20261101000000_init.sql (tables, RLS), 20261103000000_launch_hardening.sql,
+                        20261104000000_calorie_tracker.sql (private food log + calorie settings)
   verify.sql            read-only audit of what the live database actually has
+  tests/                leaderboard_and_permissions.sql: tries to break the rules, then rolls back
   cron.sql              nightly reminder schedule (pg_cron → Edge Function)
   functions/daily-reminder/   cohort nudge emails + admin digest
 ```

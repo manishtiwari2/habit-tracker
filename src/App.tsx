@@ -16,6 +16,7 @@ const Goals = lazy(() => import("@/pages/Goals").then((m) => ({ default: m.Goals
 const Challenge = lazy(() => import("@/pages/Challenge").then((m) => ({ default: m.Challenge })));
 const Badges = lazy(() => import("@/pages/Badges").then((m) => ({ default: m.Badges })));
 const Leaderboard = lazy(() => import("@/pages/Leaderboard").then((m) => ({ default: m.Leaderboard })));
+const Calories = lazy(() => import("@/pages/Calories").then((m) => ({ default: m.Calories })));
 const Admin = lazy(() => import("@/pages/Admin").then((m) => ({ default: m.Admin })));
 import { TooltipProvider } from "@/components/ui/tooltip";
 
@@ -76,6 +77,10 @@ export default function App() {
         ) : route === "leaderboard" ? (
           <Suspense fallback={<Loading />}>
             <Leaderboard />
+          </Suspense>
+        ) : route === "calories" ? (
+          <Suspense fallback={<Loading />}>
+            <Calories />
           </Suspense>
         ) : route === "tracker" ? (
           <Tracker />

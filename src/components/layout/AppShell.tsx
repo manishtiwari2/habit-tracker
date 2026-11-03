@@ -1,4 +1,4 @@
-import { CalendarRange, Flame, LayoutGrid, ListChecks, LogOut, Medal, Moon, Rocket, ShieldCheck, Sun, Trophy, Users2 } from "lucide-react";
+import { CalendarRange, Flame, LayoutGrid, ListChecks, LogOut, Medal, Moon, Rocket, ShieldCheck, Sun, Trophy, Users2, Utensils } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { ROUTES, type Route } from "@/lib/useRoute";
 import { useTheme } from "@/lib/useTheme";
@@ -13,6 +13,7 @@ const NAV: Record<Route, { label: string; short: string; icon: LucideIcon }> = {
   challenge: { label: "Project 30", short: "P30", icon: Rocket },
   badges: { label: "Badges & Points", short: "Badges", icon: Medal },
   leaderboard: { label: "Leaderboard", short: "Ranks", icon: Trophy },
+  calories: { label: "Calories", short: "Calories", icon: Utensils },
   tracker: { label: "Monthly Tracker", short: "Tracker", icon: CalendarRange },
   habits: { label: "Habits", short: "Habits", icon: ListChecks },
   progress: { label: "Progress", short: "Progress", icon: Flame },
