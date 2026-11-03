@@ -2,8 +2,7 @@ import { useState } from "react";
 import { Award, Camera, Flame, Heart, Smile, Target, Trophy, Zap } from "lucide-react";
 import confetti from "canvas-confetti";
 import { ACHIEVEMENTS, evaluateUserBadges } from "@/lib/badges";
-import { useApp } from "@/lib/store";
-import { USERS } from "@/lib/seed";
+import { useApp, useCurrentProfile, useBuddy } from "@/lib/store";
 import {
   Dialog,
   DialogContent,
@@ -40,12 +39,14 @@ export function BadgesDrawer() {
   const [open, setOpen] = useState(false);
   const data = useApp((s) => s.data);
   const currentUserId = useApp((s) => s.currentUserId);
+  const me = useCurrentProfile();
+  const buddy = useBuddy();
 
-  const currentUser = USERS[currentUserId];
-  const partnerUser = USERS[currentUserId === "manish" ? "anuradha" : "manish"];
+  const meHue = `hsl(var(${me.accentVar}))`;
+  const buddyHue = buddy ? `hsl(var(${buddy.accentVar}))` : meHue;
 
   const myUnlocked = evaluateUserBadges(data, currentUserId);
-  const partnerUnlocked = evaluateUserBadges(data, partnerUser.id);
+  const buddyUnlocked = buddy ? evaluateUserBadges(data, buddy.id) : [];
 
   const handleOpen = () => {
     setOpen(true);
@@ -71,20 +72,23 @@ export function BadgesDrawer() {
               <Trophy className="size-5 text-primary" /> Achievement Hall
             </DialogTitle>
             <DialogDescription>
-              Earn badges together as you build consistent discipline and hit major milestones.
+              Earn badges as you build consistent discipline and hit major milestones.
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-5 py-2">
             {/* Progress summary header */}
-            <div className="grid grid-cols-2 gap-3 rounded-2xl bg-muted/50 p-3.5">
+            <div className={`grid ${buddy ? "grid-cols-2" : "grid-cols-1"} gap-3 rounded-2xl bg-muted/50 p-3.5`}>
               <div className="flex items-center gap-2.5">
-                <div className="grid size-9 place-items-center rounded-xl bg-[hsl(var(--u-manish))/20] font-bold text-[hsl(var(--u-manish))]">
+                <div
+                  className="grid size-9 place-items-center rounded-xl font-bold"
+                  style={{ backgroundColor: `color-mix(in srgb, ${meHue} 20%, transparent)`, color: meHue }}
+                >
                   {myUnlocked.length}
                 </div>
                 <div>
                   <span className="block text-[12.5px] font-bold text-foreground">
-                    {currentUser.shortName}
+                    {me.shortName}
                   </span>
                   <span className="block text-[11px] text-muted-foreground">
                     {myUnlocked.length} Badges Unlocked
@@ -92,19 +96,24 @@ export function BadgesDrawer() {
                 </div>
               </div>
 
-              <div className="flex items-center gap-2.5">
-                <div className="grid size-9 place-items-center rounded-xl bg-[hsl(var(--u-anuradha))/20] font-bold text-[hsl(var(--u-anuradha))]">
-                  {partnerUnlocked.length}
+              {buddy ? (
+                <div className="flex items-center gap-2.5">
+                  <div
+                    className="grid size-9 place-items-center rounded-xl font-bold"
+                    style={{ backgroundColor: `color-mix(in srgb, ${buddyHue} 20%, transparent)`, color: buddyHue }}
+                  >
+                    {buddyUnlocked.length}
+                  </div>
+                  <div>
+                    <span className="block text-[12.5px] font-bold text-foreground">
+                      {buddy.shortName}
+                    </span>
+                    <span className="block text-[11px] text-muted-foreground">
+                      {buddyUnlocked.length} Badges Unlocked
+                    </span>
+                  </div>
                 </div>
-                <div>
-                  <span className="block text-[12.5px] font-bold text-foreground">
-                    {partnerUser.shortName}
-                  </span>
-                  <span className="block text-[11px] text-muted-foreground">
-                    {partnerUnlocked.length} Badges Unlocked
-                  </span>
-                </div>
-              </div>
+              ) : null}
             </div>
 
             {/* Badges Grid */}
@@ -112,7 +121,7 @@ export function BadgesDrawer() {
               {ACHIEVEMENTS.map((badge) => {
                 const IconComponent = ICON_MAP[badge.iconName] || Trophy;
                 const isUnlockedByMe = myUnlocked.includes(badge.id);
-                const isUnlockedByPartner = partnerUnlocked.includes(badge.id);
+                const isUnlockedByBuddy = buddy ? buddyUnlocked.includes(badge.id) : false;
 
                 return (
                   <div
@@ -147,13 +156,19 @@ export function BadgesDrawer() {
                       </span>
                       <div className="flex items-center gap-1">
                         {isUnlockedByMe ? (
-                          <span className="rounded-full bg-[hsl(var(--u-manish))/20] px-2 py-0.5 font-bold text-[hsl(var(--u-manish))]">
-                            {currentUser.shortName}
+                          <span
+                            className="rounded-full px-2 py-0.5 font-bold"
+                            style={{ backgroundColor: `color-mix(in srgb, ${meHue} 20%, transparent)`, color: meHue }}
+                          >
+                            {me.shortName}
                           </span>
                         ) : null}
-                        {isUnlockedByPartner ? (
-                          <span className="rounded-full bg-[hsl(var(--u-anuradha))/20] px-2 py-0.5 font-bold text-[hsl(var(--u-anuradha))]">
-                            {partnerUser.shortName}
+                        {isUnlockedByBuddy && buddy ? (
+                          <span
+                            className="rounded-full px-2 py-0.5 font-bold"
+                            style={{ backgroundColor: `color-mix(in srgb, ${buddyHue} 20%, transparent)`, color: buddyHue }}
+                          >
+                            {buddy.shortName}
                           </span>
                         ) : null}
                       </div>

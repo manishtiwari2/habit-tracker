@@ -14,9 +14,8 @@ import {
   Zap,
 } from "lucide-react";
 import confetti from "canvas-confetti";
-import type { GoalCategory, PairGoal } from "@/lib/types";
-import { useApp } from "@/lib/store";
-import { USERS } from "@/lib/seed";
+import type { GoalCategory, PairGoal, UserId } from "@/lib/types";
+import { useApp, useCurrentProfile, useBuddy } from "@/lib/store";
 import { completionSet, currentStreak } from "@/lib/stats";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -62,6 +61,8 @@ export function Goals() {
   const removeGoal = useApp((s) => s.removeGoal);
   const updateGoalProgress = useApp((s) => s.updateGoalProgress);
   const toggleGoalCompleted = useApp((s) => s.toggleGoalCompleted);
+  const me = useCurrentProfile();
+  const buddy = useBuddy();
 
   const [tab, setTab] = useState<"goals" | "challenges">("goals");
   const [categoryFilter, setCategoryFilter] = useState<"all" | GoalCategory>("all");
@@ -122,19 +123,16 @@ export function Goals() {
     (g) => categoryFilter === "all" || g.category === categoryFilter
   );
 
-  // Compute live challenge metrics for Manish & Anuradha
-  const manishTotalTicks = data.completions.filter((c) => c.userId === "manish").length;
-  const anuradhaTotalTicks = data.completions.filter((c) => c.userId === "anuradha").length;
-
+  // Live challenge metrics for the current participant and their buddy.
   const cSet = completionSet(data.completions);
 
-  const manishMaxStreak = data.habits
-    .filter((h) => h.userId === "manish")
-    .reduce((max, h) => Math.max(max, currentStreak(h, cSet)), 0);
+  const totalTicks = (id: UserId) =>
+    data.completions.filter((c) => c.userId === id).length;
 
-  const anuradhaMaxStreak = data.habits
-    .filter((h) => h.userId === "anuradha")
-    .reduce((max, h) => Math.max(max, currentStreak(h, cSet)), 0);
+  const maxStreak = (id: UserId) =>
+    data.habits
+      .filter((h) => h.userId === id)
+      .reduce((max, h) => Math.max(max, currentStreak(h, cSet)), 0);
 
   return (
     <div className="space-y-6">
@@ -371,11 +369,7 @@ export function Goals() {
         <div className="space-y-4">
           {challenges.map((challenge) => {
             const isSprint = challenge.kind === "streak_sprint";
-            const manishVal = isSprint ? manishMaxStreak : manishTotalTicks;
-            const anuradhaVal = isSprint ? anuradhaMaxStreak : anuradhaTotalTicks;
-
-            const manishPct = Math.min(100, Math.round((manishVal / challenge.targetValue) * 100));
-            const anuradhaPct = Math.min(100, Math.round((anuradhaVal / challenge.targetValue) * 100));
+            const contestants = buddy ? [me, buddy] : [me];
 
             return (
               <Card key={challenge.id} className="p-5">
@@ -394,46 +388,45 @@ export function Goals() {
                     </div>
                   </div>
 
-                  {/* Side by side partner progress bars */}
-                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 pt-2">
-                    {/* Manish Progress */}
-                    <div className="rounded-2xl border border-border bg-card p-4 space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <Avatar user={USERS.manish} size={26} />
-                          <span className="text-[13px] font-bold">Manish</span>
-                        </div>
-                        <span className="text-[12px] font-semibold text-primary">
-                          {manishVal} / {challenge.targetValue} {challenge.unit}
-                        </span>
-                      </div>
-                      <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
+                  {/* Side by side progress bars */}
+                  <div className={`grid grid-cols-1 gap-4 pt-2 ${buddy ? "sm:grid-cols-2" : ""}`}>
+                    {contestants.map((u) => {
+                      const value = isSprint ? maxStreak(u.id) : totalTicks(u.id);
+                      const barPct = Math.min(
+                        100,
+                        Math.round((value / challenge.targetValue) * 100),
+                      );
+                      const hue = `hsl(var(${u.accentVar}))`;
+                      return (
                         <div
-                          className="h-full bg-[hsl(var(--u-manish))] transition-all duration-500"
-                          style={{ width: `${manishPct}%` }}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Anuradha Progress */}
-                    <div className="rounded-2xl border border-border bg-card p-4 space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-2">
-                          <Avatar user={USERS.anuradha} size={26} />
-                          <span className="text-[13px] font-bold">Anuradha</span>
+                          key={u.id}
+                          className="rounded-2xl border border-border bg-card p-4 space-y-2.5"
+                        >
+                          <div className="flex items-center justify-between">
+                            <div className="flex items-center gap-2">
+                              <Avatar user={u} size={26} />
+                              <span className="text-[13px] font-bold">{u.shortName}</span>
+                            </div>
+                            <span className="text-[12px] font-semibold text-primary">
+                              {value} / {challenge.targetValue} {challenge.unit}
+                            </span>
+                          </div>
+                          <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
+                            <div
+                              className="h-full transition-all duration-500"
+                              style={{ width: `${barPct}%`, backgroundColor: hue }}
+                            />
+                          </div>
                         </div>
-                        <span className="text-[12px] font-semibold text-primary">
-                          {anuradhaVal} / {challenge.targetValue} {challenge.unit}
-                        </span>
-                      </div>
-                      <div className="h-2.5 w-full overflow-hidden rounded-full bg-muted">
-                        <div
-                          className="h-full bg-[hsl(var(--u-anuradha))] transition-all duration-500"
-                          style={{ width: `${anuradhaPct}%` }}
-                        />
-                      </div>
-                    </div>
+                      );
+                    })}
                   </div>
+
+                  {!buddy ? (
+                    <p className="text-[12px] text-muted-foreground">
+                      Pair with a P30 buddy to turn this into a head-to-head challenge.
+                    </p>
+                  ) : null}
                 </div>
               </Card>
             );

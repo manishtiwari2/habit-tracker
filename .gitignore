@@ -6,6 +6,7 @@ dist-single
 .DS_Store
 *.local
 .vercel
+supabase/.temp/
 
 # TypeScript incremental build cache
 *.tsbuildinfo

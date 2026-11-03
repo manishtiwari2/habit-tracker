@@ -1,11 +1,13 @@
-import type { AppData, Encouragement, GalleryPhoto, Habit, Mood, PairGoal, UserId } from "../types";
+import type { AppData, Baseline, CheckIn, Encouragement, GalleryPhoto, Habit, Mood, P30Commitment, PairGoal, User, UserId } from "../types";
 import { getSupabase } from "../supabaseClient";
+import { makeUser } from "../utils";
 import type { HabitRepository } from "./index";
 
 /**
  * Supabase adapter. Activated automatically once VITE_SUPABASE_URL and
  * VITE_SUPABASE_ANON_KEY are set — see `supabase/schema.sql` for the tables
- * and the row-level security policies that restrict access to the two accounts.
+ * and the row-level security policies. Project 30 is multi-user: profiles are
+ * keyed by the Supabase auth UUID and RLS scopes writes to each participant.
  */
 
 type HabitRow = {
@@ -50,24 +52,100 @@ const toHabitRow = (h: Habit): HabitRow => ({
   created_at: h.createdAt,
 });
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const toUser = (r: any): User =>
+  makeUser({
+    id: r.id,
+    name: r.display_name ?? "Participant",
+    email: r.email ?? "",
+    level: r.level ?? "starter",
+    role: r.role ?? "member",
+    buddyId: r.buddy_id ?? null,
+    joinedAt: r.joined_at ?? new Date().toISOString(),
+  });
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const toCheckIn = (c: any): CheckIn => ({
+  userId: c.user_id,
+  date: c.date,
+  day: c.day,
+  level: c.level,
+  badDay: c.bad_day ?? false,
+  wins: c.wins ?? {},
+  nonNegotiables: c.non_negotiables ?? {},
+  winOfDay: c.win_of_day ?? undefined,
+  hardestMoment: c.hardest_moment ?? undefined,
+  mood: c.mood ?? undefined,
+  journal: c.journal ?? undefined,
+  // The leaderboard view carries score fields only, so fall back to the date.
+  createdAt: c.created_at ?? c.date,
+  updatedAt: c.updated_at ?? c.date,
+});
+
+const PAGE = 1000;
+
 export function createSupabaseRepository(): HabitRepository {
   const sb = getSupabase();
 
+  /** Reads a whole table or view; Supabase returns at most 1000 rows per request. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  async function fetchAll(table: string, orderA: string, orderB: string): Promise<any[]> {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const rows: any[] = [];
+    for (let from = 0; ; from += PAGE) {
+      const { data, error } = await sb
+        .from(table)
+        .select("*")
+        .order(orderA)
+        .order(orderB)
+        .range(from, from + PAGE - 1);
+      if (error) throw new Error(error.message);
+      rows.push(...(data ?? []));
+      if (!data || data.length < PAGE) break;
+    }
+    return rows;
+  }
+
+  /**
+   * Everyone's check-ins for scoring. Your own rows (every row, if you are an
+   * admin) come from `check_ins` in full. Other members come from the
+   * `leaderboard_checkins` view, which has no journal or notes.
+   */
+  async function loadCheckIns(): Promise<{ data: CheckIn[] | null }> {
+    try {
+      const [own, board] = await Promise.all([
+        fetchAll("check_ins", "user_id", "date"),
+        fetchAll("leaderboard_checkins", "user_id", "date").catch(() => []),
+      ]);
+      const byKey = new Map<string, CheckIn>();
+      for (const r of board) byKey.set(`${r.user_id}|${r.date}`, toCheckIn(r));
+      for (const r of own) byKey.set(`${r.user_id}|${r.date}`, toCheckIn(r));
+      return { data: [...byKey.values()] };
+    } catch {
+      return { data: null };
+    }
+  }
+
   async function load(): Promise<AppData> {
-    const [habits, completions, moods, encouragements, photos, goals] = await Promise.all([
-      sb.from("habits").select("*"),
-      sb.from("habit_completions").select("*"),
+    const [profiles, habits, completions, moods, encouragements, photos, goals, checkIns, commitments, baselines] = await Promise.all([
+      sb.from("public_profiles").select("*"),
+      fetchAll("habits", "user_id", "id").then((data) => ({ data })).catch(() => ({ data: null })),
+      fetchAll("habit_completions", "habit_id", "date").then((data) => ({ data })).catch(() => ({ data: null })),
       sb.from("mood_logs").select("*"),
-      sb.from("encouragements").select("*").order("created_at", { ascending: false }).limit(50),
+      sb.from("encouragements").select("*").order("created_at", { ascending: false }).limit(100),
       Promise.resolve(
         sb.from("gallery_photos").select("*").order("created_at", { ascending: false }),
       ).catch(() => ({ data: null })),
       Promise.resolve(
         sb.from("pair_goals").select("*").order("created_at", { ascending: false }),
       ).catch(() => ({ data: null })),
+      loadCheckIns(),
+      Promise.resolve(sb.from("commitments").select("*")).catch(() => ({ data: null })),
+      Promise.resolve(sb.from("baselines").select("*")).catch(() => ({ data: null })),
     ]);
 
     return {
+      users: (profiles.data ?? []).map(toUser),
       habits: (habits.data ?? []).map(toHabit),
       completions: (completions.data ?? []).map((c: any) => ({
         habitId: c.habit_id,
@@ -83,7 +161,7 @@ export function createSupabaseRepository(): HabitRepository {
       encouragements: (encouragements.data ?? []).map((e: any) => ({
         id: e.id,
         fromUserId: e.from_user_id,
-        toUserId: e.to_user_id,
+        toUserId: e.to_user_id ?? null,
         kind: e.kind,
         message: e.message,
         createdAt: e.created_at,
@@ -98,6 +176,7 @@ export function createSupabaseRepository(): HabitRepository {
       })),
       goals: (goals?.data ?? []).map((g: any) => ({
         id: g.id,
+        userId: g.user_id ?? undefined,
         title: g.title,
         description: g.description ?? undefined,
         category: g.category,
@@ -109,12 +188,57 @@ export function createSupabaseRepository(): HabitRepository {
         currentAmount: g.current_amount ?? undefined,
         unit: g.unit ?? undefined,
       })),
+      checkIns: checkIns.data ?? [],
+      commitments: Object.fromEntries(
+        (commitments?.data ?? []).map((c: any) => [
+          c.user_id,
+          {
+            userId: c.user_id,
+            level: c.level,
+            skill: c.skill ?? "",
+            rules: c.rules ?? "",
+            why: c.why ?? "",
+            day30: c.day30 ?? "",
+            carry3: c.carry3 ?? undefined,
+            updatedAt: c.updated_at,
+          } satisfies P30Commitment,
+        ]),
+      ),
+      baselines: (baselines?.data ?? []).map((b: any) => ({
+        userId: b.user_id,
+        phase: b.phase,
+        values: b.values ?? {},
+        updatedAt: b.updated_at,
+      })),
     };
   }
 
   return {
     name: "supabase",
     load,
+
+    async upsertProfile(user: User) {
+      // `role` is intentionally not writable here — only an admin (enforced by
+      // RLS) may change it, via adminUpdateUser below.
+      await sb.from("profiles").update({
+        display_name: user.name,
+        level: user.level,
+        buddy_id: user.buddyId ?? null,
+      }).eq("id", user.id);
+    },
+
+    async adminUpdateUser(user: User) {
+      // Writes role too. RLS (`profiles_update`) and the
+      // `prevent_role_escalation` trigger both reject this for non-admins, so
+      // the caller's optimistic edit rolls back on the thrown error.
+      const { error } = await sb.from("profiles").update({
+        display_name: user.name,
+        level: user.level,
+        buddy_id: user.buddyId ?? null,
+        role: user.role,
+      }).eq("id", user.id);
+      if (error) throw new Error(error.message);
+    },
 
     async toggleCompletion(userId, habitId, date, next) {
       if (next) {
@@ -163,12 +287,18 @@ export function createSupabaseRepository(): HabitRepository {
       await sb.from("encouragements").insert({
         id: e.id,
         from_user_id: e.fromUserId,
-        to_user_id: e.toUserId,
+        to_user_id: e.toUserId ?? null,
         kind: e.kind,
         message: e.message,
         habit_id: e.habitId ?? null,
         created_at: e.createdAt,
       });
+    },
+
+    async deleteEncouragement(id: string) {
+      // `encouragements_delete` RLS lets only admins delete any row.
+      const { error } = await sb.from("encouragements").delete().eq("id", id);
+      if (error) throw new Error(error.message);
     },
 
     async addPhoto(photo: GalleryPhoto) {
@@ -240,6 +370,7 @@ export function createSupabaseRepository(): HabitRepository {
     async upsertGoal(goal: PairGoal) {
       await sb.from("pair_goals").upsert({
         id: goal.id,
+        user_id: goal.userId ?? null,
         title: goal.title,
         description: goal.description ?? null,
         category: goal.category,
@@ -257,7 +388,7 @@ export function createSupabaseRepository(): HabitRepository {
       await sb.from("pair_goals").delete().eq("id", goalId);
     },
 
-    async updateGoalProgress(goalId: string, currentAmount: number, completed?: boolean, completedBy?: UserId | "both") {
+    async updateGoalProgress(goalId: string, currentAmount: number, completed?: boolean, completedBy?: UserId) {
       const updatePayload: any = { current_amount: currentAmount };
       if (completed !== undefined) updatePayload.completed = completed;
       if (completedBy) updatePayload.completed_by = completedBy;
@@ -266,18 +397,75 @@ export function createSupabaseRepository(): HabitRepository {
       await sb.from("pair_goals").update(updatePayload).eq("id", goalId);
     },
 
+    async upsertCheckIn(c: CheckIn) {
+      await sb.from("check_ins").upsert(
+        {
+          user_id: c.userId,
+          date: c.date,
+          day: c.day,
+          level: c.level,
+          bad_day: c.badDay,
+          wins: c.wins,
+          non_negotiables: c.nonNegotiables,
+          win_of_day: c.winOfDay ?? null,
+          hardest_moment: c.hardestMoment ?? null,
+          mood: c.mood ?? null,
+          journal: c.journal ?? null,
+          created_at: c.createdAt,
+          updated_at: c.updatedAt,
+        },
+        { onConflict: "user_id,date" },
+      );
+    },
+
+    async upsertCommitment(c: P30Commitment) {
+      await sb.from("commitments").upsert(
+        {
+          user_id: c.userId,
+          level: c.level,
+          skill: c.skill,
+          rules: c.rules,
+          why: c.why,
+          day30: c.day30,
+          carry3: c.carry3 ?? null,
+          updated_at: c.updatedAt,
+        },
+        { onConflict: "user_id" },
+      );
+    },
+
+    async upsertBaseline(b: Baseline) {
+      await sb.from("baselines").upsert(
+        {
+          user_id: b.userId,
+          phase: b.phase,
+          values: b.values,
+          updated_at: b.updatedAt,
+        },
+        { onConflict: "user_id,phase" },
+      );
+    },
+
     subscribe(onChange) {
+      // A full reload reads every table (and the whole leaderboard), and with
+      // ~200 people one cheer in the feed wakes every open tab. So reload at
+      // most once every 5 seconds, however many changes arrive.
+      const MIN_GAP_MS = 5000;
       let timeoutId: ReturnType<typeof setTimeout> | null = null;
-      const debouncedLoad = () => {
-        if (timeoutId) clearTimeout(timeoutId);
+      let lastLoad = 0;
+      const throttledLoad = () => {
+        if (timeoutId) return;
+        const wait = Math.max(500, lastLoad + MIN_GAP_MS - Date.now());
         timeoutId = setTimeout(() => {
-          void load().then(onChange);
-        }, 300);
+          timeoutId = null;
+          lastLoad = Date.now();
+          load().then(onChange).catch((e) => console.error("Sync reload failed", e));
+        }, wait);
       };
 
       const channel = sb
         .channel("habit-os-sync")
-        .on("postgres_changes", { event: "*", schema: "public" }, debouncedLoad)
+        .on("postgres_changes", { event: "*", schema: "public" }, throttledLoad)
         .subscribe();
 
       return () => {

@@ -10,8 +10,7 @@ import {
   TrendingUp,
   Trophy,
 } from "lucide-react";
-import { useApp, usePartner } from "@/lib/store";
-import { USERS } from "@/lib/seed";
+import { useApp, useBuddy, useCurrentProfile } from "@/lib/store";
 import {
   consistencyScore,
   currentStreak,
@@ -39,8 +38,8 @@ export function Today({ navigate }: { navigate: (r: Route) => void }) {
   const currentUserId = useApp((s) => s.currentUserId);
   const toggle = useApp((s) => s.toggle);
   const setDay = useApp((s) => s.setDay);
-  const partner = usePartner();
-  const me = USERS[currentUserId];
+  const me = useCurrentProfile();
+  const buddy = useBuddy();
 
   const today = todayISO();
   const month = monthKeyOf(today);
@@ -60,8 +59,8 @@ export function Today({ navigate }: { navigate: (r: Route) => void }) {
     const band = weekBandOf(today);
     const week = summary.weeks.find((w) => w.band === band);
 
-    const partnerDay = daySummary(data, partner.id, today);
-    const partnerMonth = monthSummary(data, partner.id, month);
+    const partnerDay = buddy ? daySummary(data, buddy.id, today) : null;
+    const partnerMonth = buddy ? monthSummary(data, buddy.id, month) : null;
 
     return {
       day,
@@ -77,7 +76,7 @@ export function Today({ navigate }: { navigate: (r: Route) => void }) {
       partnerDay,
       partnerMonth,
     };
-  }, [data, currentUserId, today, month, partner.id]);
+  }, [data, currentUserId, today, month, buddy?.id]);
 
   const { day, summary, habits, streakByHabit, topStreak, longest, week, band, score } = view;
   const quote = quoteOfDay(today);
@@ -245,33 +244,48 @@ export function Today({ navigate }: { navigate: (r: Route) => void }) {
 
         <Card>
           <CardContent className="space-y-3.5">
-            <CardLabel>How {partner.shortName} is doing</CardLabel>
+            {buddy && view.partnerDay && view.partnerMonth ? (
+              <>
+                <CardLabel>How {buddy.shortName} is doing</CardLabel>
 
-            <div className="flex items-center gap-3">
-              <Avatar user={partner} size={38} />
-              <div className="min-w-0 flex-1">
-                <div className="flex items-baseline justify-between gap-2">
-                  <span className="truncate text-[13.5px] font-medium">Today</span>
-                  <span className="text-[13px] font-semibold tnum">
-                    {view.partnerDay.done}/{view.partnerDay.total}
-                  </span>
+                <div className="flex items-center gap-3">
+                  <Avatar user={buddy} size={38} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <span className="truncate text-[13.5px] font-medium">Today</span>
+                      <span className="text-[13px] font-semibold tnum">
+                        {view.partnerDay.done}/{view.partnerDay.total}
+                      </span>
+                    </div>
+                    <Meter
+                      value={view.partnerDay.pct}
+                      hue={`var(${buddy.accentVar})`}
+                      className="mt-1.5"
+                    />
+                  </div>
                 </div>
-                <Meter
-                  value={view.partnerDay.pct}
-                  hue={`var(${partner.accentVar})`}
-                  className="mt-1.5"
-                />
-              </div>
-            </div>
 
-            <div className="flex items-baseline justify-between border-t border-border pt-3 text-[13px]">
-              <span className="text-muted-foreground">This month</span>
-              <span className="font-semibold tnum">{pct(view.partnerMonth.pct)}</span>
-            </div>
+                <div className="flex items-baseline justify-between border-t border-border pt-3 text-[13px]">
+                  <span className="text-muted-foreground">This month</span>
+                  <span className="font-semibold tnum">{pct(view.partnerMonth.pct)}</span>
+                </div>
 
-            <Button variant="secondary" size="sm" className="w-full" onClick={() => navigate("together")}>
-              Open accountability <ArrowRight />
-            </Button>
+                <Button variant="secondary" size="sm" className="w-full" onClick={() => navigate("together")}>
+                  Open accountability <ArrowRight />
+                </Button>
+              </>
+            ) : (
+              <>
+                <CardLabel>Your P30 buddy</CardLabel>
+                <p className="text-[13px] leading-relaxed text-muted-foreground">
+                  Pair up with one person in the group and text each other once a day. It's harder
+                  to quit when someone's waiting on your message.
+                </p>
+                <Button variant="secondary" size="sm" className="w-full" onClick={() => navigate("together")}>
+                  Find a buddy <ArrowRight />
+                </Button>
+              </>
+            )}
           </CardContent>
         </Card>
       </div>

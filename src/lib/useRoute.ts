@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 
-export const ROUTES = ["today", "tracker", "habits", "progress", "together", "goals"] as const;
+export const ROUTES = ["today", "challenge", "badges", "leaderboard", "tracker", "habits", "progress", "together", "goals", "admin"] as const;
 export type Route = (typeof ROUTES)[number];
 
 function parse(): Route {

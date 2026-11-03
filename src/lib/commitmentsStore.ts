@@ -10,7 +10,12 @@ import type {
 import { todayISO } from "./date";
 import { uid } from "./utils";
 
-const COMMITMENTS_STORAGE_KEY = "habit-os:private-commitments:manish";
+/**
+ * Private commitments stay on the device, so they are namespaced per
+ * participant — one blob shared by everyone who signs in on the same browser
+ * would leak very personal notes between cohort members.
+ */
+const keyFor = (userId: string) => `habit-os:private-commitments:${userId}`;
 
 export const CATEGORY_INFO: Record<
   CommitmentCategory,
@@ -131,35 +136,45 @@ interface PersistedState {
   reflections: DailyReflection[];
 }
 
-function loadState(): PersistedState {
+/** Only Manish's set ships with starter commitments; everyone else starts clean. */
+function seedFor(userId: string): PersonalCommitment[] {
+  return userId === "manish" ? SEED_COMMITMENTS : [];
+}
+
+function loadState(userId: string): PersistedState {
   try {
-    const raw = localStorage.getItem(COMMITMENTS_STORAGE_KEY);
+    const raw = localStorage.getItem(keyFor(userId));
     if (!raw) {
-      return { commitments: SEED_COMMITMENTS, logs: [], reflections: [] };
+      return { commitments: seedFor(userId), logs: [], reflections: [] };
     }
     const parsed = JSON.parse(raw);
     return {
-      commitments: Array.isArray(parsed.commitments) ? parsed.commitments : SEED_COMMITMENTS,
+      commitments: Array.isArray(parsed.commitments) ? parsed.commitments : seedFor(userId),
       logs: Array.isArray(parsed.logs) ? parsed.logs : [],
       reflections: Array.isArray(parsed.reflections) ? parsed.reflections : [],
     };
   } catch {
-    return { commitments: SEED_COMMITMENTS, logs: [], reflections: [] };
+    return { commitments: seedFor(userId), logs: [], reflections: [] };
   }
 }
 
-function saveState(state: PersistedState) {
+function saveState(userId: string, state: PersistedState) {
   try {
-    localStorage.setItem(COMMITMENTS_STORAGE_KEY, JSON.stringify(state));
+    localStorage.setItem(keyFor(userId), JSON.stringify(state));
   } catch (err) {
     console.warn("Failed to persist private commitments to local storage:", err);
   }
 }
 
 interface CommitmentsState {
+  /** Participant whose private blob is loaded; null until `bindUser` runs. */
+  ownerId: string | null;
   commitments: PersonalCommitment[];
   logs: CommitmentLog[];
   reflections: DailyReflection[];
+
+  /** Point the store at one participant's private blob. */
+  bindUser: (userId: string) => void;
 
   // Actions
   logStatus: (
@@ -180,17 +195,23 @@ interface CommitmentsState {
 }
 
 export const useCommitments = create<CommitmentsState>((set, get) => {
-  const initial = loadState();
-
   const syncState = (nextCommitments: PersonalCommitment[], nextLogs: CommitmentLog[], nextReflections: DailyReflection[]) => {
-    saveState({ commitments: nextCommitments, logs: nextLogs, reflections: nextReflections });
+    const ownerId = get().ownerId;
+    if (!ownerId) return; // nothing is readable or writable before a participant binds
+    saveState(ownerId, { commitments: nextCommitments, logs: nextLogs, reflections: nextReflections });
     set({ commitments: nextCommitments, logs: nextLogs, reflections: nextReflections });
   };
 
   return {
-    commitments: initial.commitments,
-    logs: initial.logs,
-    reflections: initial.reflections,
+    ownerId: null,
+    commitments: [],
+    logs: [],
+    reflections: [],
+
+    bindUser(userId) {
+      if (get().ownerId === userId) return;
+      set({ ownerId: userId, ...loadState(userId) });
+    },
 
     logStatus(commitmentId, date, status, note, failureReason, improvementAction) {
       const { commitments, logs, reflections } = get();
@@ -225,7 +246,8 @@ export const useCommitments = create<CommitmentsState>((set, get) => {
     },
 
     saveCommitment(item) {
-      const { commitments, logs, reflections } = get();
+      const { commitments, logs, reflections, ownerId } = get();
+      if (!ownerId) return;
       let updated: PersonalCommitment[];
 
       if (item.id) {
@@ -243,7 +265,7 @@ export const useCommitments = create<CommitmentsState>((set, get) => {
       } else {
         const newCommitment: PersonalCommitment = {
           id: uid("pc"),
-          userId: "manish",
+          userId: ownerId,
           name: item.name,
           description: item.description ?? "",
           category: item.category,

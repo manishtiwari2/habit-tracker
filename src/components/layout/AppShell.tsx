@@ -1,9 +1,8 @@
-import { CalendarRange, Flame, LayoutGrid, ListChecks, LogOut, Moon, Sun, Trophy, Users2 } from "lucide-react";
+import { CalendarRange, Flame, LayoutGrid, ListChecks, LogOut, Medal, Moon, Rocket, ShieldCheck, Sun, Trophy, Users2 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { ROUTES, type Route } from "@/lib/useRoute";
 import { useTheme } from "@/lib/useTheme";
-import { useApp } from "@/lib/store";
-import { USERS, USER_LIST } from "@/lib/seed";
+import { useAllProfiles, useApp, useCurrentProfile, useIsAdmin } from "@/lib/store";
 import { useAuth } from "@/lib/auth";
 import { isSupabaseConfigured } from "@/lib/supabaseClient";
 import { Avatar } from "@/components/common/Avatar";
@@ -11,12 +10,19 @@ import { cn } from "@/lib/utils";
 
 const NAV: Record<Route, { label: string; short: string; icon: LucideIcon }> = {
   today: { label: "Today", short: "Today", icon: LayoutGrid },
+  challenge: { label: "Project 30", short: "P30", icon: Rocket },
+  badges: { label: "Badges & Points", short: "Badges", icon: Medal },
+  leaderboard: { label: "Leaderboard", short: "Ranks", icon: Trophy },
   tracker: { label: "Monthly Tracker", short: "Tracker", icon: CalendarRange },
   habits: { label: "Habits", short: "Habits", icon: ListChecks },
   progress: { label: "Progress", short: "Progress", icon: Flame },
   together: { label: "Together", short: "Together", icon: Users2 },
   goals: { label: "Goals", short: "Goals", icon: Trophy },
+  admin: { label: "Cohort admin", short: "Admin", icon: ShieldCheck },
 };
+
+/** Nav entries only an admin should ever see. */
+const ADMIN_ONLY: Route[] = ["admin"];
 
 export function AppShell({
   route,
@@ -32,11 +38,14 @@ export function AppShell({
   const setUser = useApp((s) => s.setUser);
   const signOut = useAuth((s) => s.signOut);
 
-  // Signed in against Supabase you are one fixed person and cannot act as the
-  // other — the database would reject the write anyway. Without a backend the
-  // switcher is how you look at both sides of a single-device demo.
+  // Signed in against Supabase you are one fixed person and cannot act as
+  // another — the database would reject the write anyway. Without a backend the
+  // switcher is how you preview the demo cohort on a single device.
   const authed = isSupabaseConfigured();
-  const me = USERS[currentUserId];
+  const me = useCurrentProfile();
+  const isAdmin = useIsAdmin();
+  const profiles = useAllProfiles();
+  const visibleRoutes = ROUTES.filter((r) => !ADMIN_ONLY.includes(r) || isAdmin);
   const encouragements = useApp((s) => s.data.encouragements);
   const hasUnreadTogether = encouragements.some(
     (e) => e.toUserId === currentUserId && e.read === false,
@@ -53,13 +62,13 @@ export function AppShell({
             <Flame className="size-[18px]" />
           </div>
           <div className="leading-tight">
-            <div className="text-[15px] font-bold tracking-tight">Habit OS</div>
-            <div className="text-[11px] text-muted-foreground">Discipline, daily</div>
+            <div className="text-[15px] font-bold tracking-tight">Project 30</div>
+            <div className="text-[11px] text-muted-foreground">30 days · make yourself proud</div>
           </div>
         </div>
 
         <nav className="mt-8 space-y-1">
-          {ROUTES.map((r) => {
+          {visibleRoutes.map((r) => {
             const { label, icon: Icon } = NAV[r];
             const active = route === r;
             const hasUnread = r === "together" && hasUnreadTogether;
@@ -105,7 +114,7 @@ export function AppShell({
               <div className="px-1.5 pb-2 pt-1 text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">
                 Viewing as
               </div>
-              {USER_LIST.map((u) => (
+              {profiles.map((u) => (
                 <button
                   key={u.id}
                   onClick={() => setUser(u.id)}
@@ -140,7 +149,7 @@ export function AppShell({
             <div className="grid size-7 place-items-center rounded-lg bg-primary text-primary-foreground">
               <Flame className="size-[15px]" />
             </div>
-            <span className="text-[15px] font-bold tracking-tight">Habit OS</span>
+            <span className="text-[15px] font-bold tracking-tight">Project 30</span>
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -165,7 +174,7 @@ export function AppShell({
             ) : (
               /* Two users only, so a straight toggle beats a dropdown. */
               <div className="flex items-center gap-1 rounded-full bg-secondary p-1">
-                {USER_LIST.map((u) => (
+                {profiles.map((u) => (
                   <button
                     key={u.id}
                     onClick={() => setUser(u.id)}
@@ -198,8 +207,8 @@ export function AppShell({
       {/* Mobile bottom bar — thumb-reachable, the primary nav on phones     */}
       {/* ---------------------------------------------------------------- */}
       <nav className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-background/92 pb-[env(safe-area-inset-bottom)] backdrop-blur-md lg:hidden">
-        <div className="grid grid-cols-6">
-          {ROUTES.map((r) => {
+        <div className="flex gap-1 overflow-x-auto px-1">
+          {visibleRoutes.map((r) => {
             const { short, icon: Icon } = NAV[r];
             const active = route === r;
             const hasUnread = r === "together" && hasUnreadTogether;
@@ -209,7 +218,7 @@ export function AppShell({
                 onClick={() => navigate(r)}
                 aria-current={active ? "page" : undefined}
                 className={cn(
-                  "relative flex flex-col items-center gap-1 py-2.5 text-[10px] font-medium transition-colors",
+                  "relative flex min-w-[19%] flex-1 shrink-0 flex-col items-center gap-1 py-2.5 text-[10px] font-medium whitespace-nowrap transition-colors",
                   active ? "text-primary" : "text-muted-foreground",
                 )}
               >

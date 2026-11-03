@@ -1,10 +1,12 @@
+import type { UserId } from "./types";
+
 export type CommitmentCategory = "boundaries" | "emotional" | "routine" | "growth";
 
 export type CommitmentStatus = "followed" | "partial" | "failed";
 
 export interface PersonalCommitment {
   id: string;
-  userId: "manish";
+  userId: UserId;
   name: string;
   description: string;
   category: CommitmentCategory;

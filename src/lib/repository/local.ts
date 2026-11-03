@@ -1,8 +1,8 @@
-import type { AppData, Encouragement, GalleryPhoto, Habit, Mood, PairGoal, UserId } from "../types";
+import type { AppData, Baseline, CheckIn, Encouragement, GalleryPhoto, Habit, Mood, P30Commitment, PairGoal, User, UserId } from "../types";
 import { buildSeedData } from "../seed";
 import type { HabitRepository } from "./index";
 
-const KEY = "habit-os:v1";
+const KEY = "habit-os:v1"; // pre-rebrand key; renaming would orphan saved data
 
 /**
  * localStorage-backed store. Writes are synchronous but the interface stays
@@ -19,6 +19,7 @@ function read(): AppData | null {
     const parsed = JSON.parse(raw) as AppData;
     if (!parsed || !Array.isArray(parsed.habits)) return null;
     return {
+      users: parsed.users ?? [],
       habits: parsed.habits ?? [],
       completions: parsed.completions ?? [],
       moods: parsed.moods ?? [],
@@ -27,6 +28,9 @@ function read(): AppData | null {
       goals: parsed.goals ?? [],
       challenges: parsed.challenges ?? [],
       unlockedBadges: parsed.unlockedBadges ?? {},
+      checkIns: parsed.checkIns ?? [],
+      commitments: parsed.commitments ?? {},
+      baselines: parsed.baselines ?? [],
     };
   } catch {
     return null;
@@ -37,7 +41,7 @@ function write(data: AppData): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(data));
   } catch (err) {
-    console.warn("Habit OS: Local storage write failed (session remains in-memory).", err);
+    console.warn("Project 30: Local storage write failed (session remains in-memory).", err);
   }
 }
 
@@ -53,11 +57,29 @@ export function localRepository(): HabitRepository {
 
   const listeners = new Set<(d: AppData) => void>();
 
+  const saveUser = (user: User) => {
+    const exists = cache.users.some((u) => u.id === user.id);
+    commit({
+      ...cache,
+      users: exists
+        ? cache.users.map((u) => (u.id === user.id ? user : u))
+        : [...cache.users, user],
+    });
+  };
+
   return {
     name: "local",
 
     async load() {
       return cache;
+    },
+
+    async upsertProfile(user: User) {
+      saveUser(user);
+    },
+
+    async adminUpdateUser(user: User) {
+      saveUser(user);
     },
 
     async toggleCompletion(userId, habitId, date, next) {
@@ -120,6 +142,10 @@ export function localRepository(): HabitRepository {
       commit({ ...cache, encouragements: [e, ...cache.encouragements] });
     },
 
+    async deleteEncouragement(id: string) {
+      commit({ ...cache, encouragements: cache.encouragements.filter((e) => e.id !== id) });
+    },
+
     async addPhoto(photo: GalleryPhoto) {
       commit({ ...cache, photos: [photo, ...cache.photos] });
     },
@@ -149,6 +175,27 @@ export function localRepository(): HabitRepository {
         };
       });
       commit({ ...cache, goals: updated });
+    },
+
+    async upsertCheckIn(checkIn: CheckIn) {
+      const others = (cache.checkIns || []).filter(
+        (c) => !(c.userId === checkIn.userId && c.date === checkIn.date),
+      );
+      commit({ ...cache, checkIns: [...others, checkIn] });
+    },
+
+    async upsertCommitment(commitment: P30Commitment) {
+      commit({
+        ...cache,
+        commitments: { ...(cache.commitments || {}), [commitment.userId]: commitment },
+      });
+    },
+
+    async upsertBaseline(baseline: Baseline) {
+      const others = (cache.baselines || []).filter(
+        (b) => !(b.userId === baseline.userId && b.phase === baseline.phase),
+      );
+      commit({ ...cache, baselines: [...others, baseline] });
     },
 
     subscribe(onChange) {

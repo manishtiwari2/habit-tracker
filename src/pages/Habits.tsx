@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Flame, Lock, Pencil, Plus } from "lucide-react";
 import type { Habit } from "@/lib/types";
-import { useApp } from "@/lib/store";
+import { useApp, useCurrentProfile } from "@/lib/store";
 import { allHabits, completionSet, currentStreak, habitStatsForMonth } from "@/lib/stats";
 import { categoryHue, categoryLabel } from "@/lib/categories";
 import { monthLabel } from "@/lib/date";
@@ -32,7 +32,9 @@ export function Habits() {
   const [editing, setEditing] = useState<Habit | undefined>();
   const [open, setOpen] = useState(false);
 
-  const isManish = currentUserId === "manish";
+  const me = useCurrentProfile();
+  // Personal Commitments are a private, admin-only surface for now.
+  const showCommitments = me.role === "admin";
 
   const rows = useMemo(() => {
     const mine = data.completions.filter((c) => c.userId === currentUserId);
@@ -161,8 +163,8 @@ export function Habits() {
 
   return (
     <div className="space-y-5 sm:space-y-6">
-      {/* Top Tab switcher for Manish */}
-      {isManish ? (
+      {/* Top Tab switcher (private commitments surface) */}
+      {showCommitments ? (
         <div className="flex items-center gap-1 rounded-xl bg-muted/60 p-1 max-w-fit">
           <button
             onClick={() => setActiveTab("habits")}
@@ -189,7 +191,7 @@ export function Habits() {
         </div>
       ) : null}
 
-      {isManish && activeTab === "commitments" ? (
+      {showCommitments && activeTab === "commitments" ? (
         <PersonalCommitmentsSection focusDate={focusDate} />
       ) : (
         <>

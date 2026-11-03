@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   AlertTriangle,
   BookOpen,
@@ -10,6 +10,7 @@ import {
   TrendingUp,
 } from "lucide-react";
 import type { CommitmentCategory, PersonalCommitment } from "@/lib/typesCommitments";
+import { useCurrentProfile } from "@/lib/store";
 import {
   CATEGORY_INFO,
   calculateCommitmentStreak,
@@ -31,6 +32,14 @@ export function PersonalCommitmentsSection({ focusDate }: PersonalCommitmentsSec
   const commitments = useCommitments((s) => s.commitments);
   const logs = useCommitments((s) => s.logs);
   const reflections = useCommitments((s) => s.reflections);
+  const ownerId = useCommitments((s) => s.ownerId);
+  const bindUser = useCommitments((s) => s.bindUser);
+  const me = useCurrentProfile();
+
+  // These notes never leave the device, but they still belong to one person.
+  useEffect(() => {
+    bindUser(me.id);
+  }, [bindUser, me.id]);
 
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingCommitment, setEditingCommitment] = useState<PersonalCommitment | undefined>();
@@ -99,6 +108,9 @@ export function PersonalCommitmentsSection({ focusDate }: PersonalCommitmentsSec
     setEditingCommitment(c);
     setDialogOpen(true);
   };
+
+  // Show nothing until this participant's own blob is the loaded one.
+  if (ownerId !== me.id) return null;
 
   return (
     <div className="space-y-6">

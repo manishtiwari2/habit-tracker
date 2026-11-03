@@ -1,47 +1,34 @@
-# Habit OS
+# Project 30
 
-A personal discipline operating system for two people — **Manish Tiwari** and **Anuradha Tiwari**.
+A 30-day discipline challenge for a cohort — built for Manish and Anuradha first, and
+shaped to run up to ~150 participants. Everyone follows the same rulebook: five daily
+wins, five non-negotiables, three levels, and a bad-day clause that keeps a hard day from
+becoming a zero. Points, streaks, badges and a weekly leaderboard make the month legible.
+The habit tracker, goals and monthly grid from the original Habit OS still sit underneath,
+so nothing that worked before was lost.
 
-Built from the structure of the existing *Monthly Habit Tracker* Google Sheet: the same
-habits, the same monthly targets, the same week-band arithmetic — rebuilt as a fast,
-responsive web app that does not look or behave like a spreadsheet.
+Challenge window: **1–30 November 2026** (`P30_START` / `P30_END` in `src/lib/p30.ts`).
+Late joiners can start up to 1 Dec and still finish inside the year.
 
 ---
 
-## What came from the sheet
+## What the app does
 
-The reference dashboard tracked ten habits per month with a per-habit target column, a
-streak column, a completion percentage, week 1–5 consistency bands, a daily completion
-trend, and a Sep–Dec edition strip of four independent monthly trackers. All of that
-logic is preserved:
+| Screen | Route | Purpose |
+|---|---|---|
+| Today | `#/today` | Day focus, action checklist, quick check-in |
+| Project 30 | `#/challenge` | Nightly 5-pillar check-in, commitment, Day 0/30 baselines, playbook |
+| Badges & Points | `#/badges` | Season points, streaks, badge wall, point ledger, 4-week arc |
+| Leaderboard | `#/leaderboard` | Weekly (Mon–Sun) and season rankings across the cohort |
+| Monthly Tracker | `#/tracker` | The original habit grid — habits down, days across |
+| Habits | `#/habits` | Personal habit editor (+ private commitments, an admin-only tab) |
+| Progress | `#/progress` | Charts: consistency, streak history, mood |
+| Community | `#/together` | Buddy pairing head-to-head + group cheer feed |
+| Goals | `#/goals` | Goal tracker with amounts, target dates and badges |
+| Cohort admin | `#/admin` | Level / role / buddy editor for every participant, feed moderation |
 
-| # | Habit | Category | Monthly target |
-|---|-------|----------|----------------|
-| 1 | Wake up at 6AM ⏰ | Sleep | 30 |
-| 2 | Drink 4L Water 💧 | Health | 30 |
-| 3 | Stretching / Movement / Exercise 🧘 | Exercise | 30 |
-| 4 | Read 10 Pages Atleast 📖 | Reading | 20 |
-| 5 | No Social Media / Scrolling 📵 | Discipline | 30 |
-| 6 | No Junk Food 🥗 | Health | 30 |
-| 7 | Eat All Meals on Time 🍽️ | Health | 30 |
-| 8 | Daily DSA Problem 💻 | Coding / DSA | 30 |
-| 9 | No Adult Content / Activity 🛡️ | Discipline | 30 |
-| 10 | Daily English Speaking 🗣️ | Study | 30 |
-
-**Monthly target = 290 checks** (9 × 30 + 1 × 20), exactly as the sheet computed it.
-
-Rules carried over deliberately:
-
-- **Week bands** are calendar bands — days 1–7, 8–14, 15–21, 22–28, 29–end — not ISO
-  weeks, so week totals always reconcile to the month total. (`lib/date.ts → weekBandOf`)
-- **Streaks** skip days a habit isn't scheduled for rather than treating them as misses,
-  and an unticked *today* never breaks a run — it only breaks once the day is over.
-  (`lib/stats.ts → currentStreak`)
-- **Per-habit rate** is `done / target`, capped at 100%, so the 20-day reading goal
-  reaches 100% at 20 days rather than 20/30.
-
-Anuradha's habit set is a parallel one across the same categories (meditation, study,
-sleep, personal projects) since the sheet only carried Manish's.
+Admin screens are hidden from the nav and blocked at the route — and the database
+enforces the same rule independently (see *Security*).
 
 ---
 
@@ -54,10 +41,10 @@ npm run build        # production build → dist/
 npm run typecheck
 ```
 
-No backend is required and there is no sign-in — the app seeds both habit sets plus
-~11 weeks of plausible history so the charts and streaks have something to show.
-Add the two Supabase variables (below) and it switches to real accounts with a
-login screen.
+No backend is required. In demo mode there is no sign-in: the app seeds a five-person
+cohort plus plausible check-in history so the leaderboards, badges and charts have
+something to show, and a "viewing as" switcher lets one device try every seat. Add the two
+Supabase variables (below) and it becomes a real multi-user app with a login screen.
 
 ---
 
@@ -67,11 +54,14 @@ login screen.
 src/
   lib/
     types.ts            domain model (mirrors the Supabase columns 1:1)
+    p30.ts              the rulebook: levels, pillars, non-negotiables, week arc, dates
+    scoring.ts          points, streaks, badges, leaderboards — pure functions, no I/O
     date.ts             calendar maths — local-time ISO days, week bands
-    stats.ts            streaks, rates, month/day summaries, consistency score
-    seed.ts             the two habit sets + deterministic demo history
-    store.ts            zustand store; optimistic writes
-    auth.ts             Supabase session → which of the two people you are
+    stats.ts            habit streaks, rates, month/day summaries
+    seed.ts             demo cohort + deterministic history
+    store.ts            zustand store; optimistic writes with rollback
+    auth.ts             Supabase session → which participant you are
+    useRoute.ts         hash router
     repository/
       index.ts          HabitRepository interface + adapter resolution
       local.ts          localStorage adapter (default)
@@ -79,87 +69,131 @@ src/
   components/
     ui/                 shadcn-style primitives (Radix + cva)
     common/             ProgressRing, Meter, StatTile, Avatar
+    challenge/          check-in sheet, commitment, baselines, playbook
     tracker/            MonthGrid (desktop), MobileTracker, MonthSelector
     charts/             Heatmap, shared ChartTooltip
-  pages/                Today, Tracker, Habits, Progress, Together, SignIn
-supabase/schema.sql     tables, RLS policies, realtime
+  pages/                one file per route above
+supabase/
+  migrations/           run in order: 0001_init.sql (tables, RLS), 0002_launch_hardening.sql
+  verify.sql            read-only audit of what the live database actually has
+  cron.sql              nightly reminder schedule (pg_cron → Edge Function)
+  functions/daily-reminder/   cohort nudge emails + admin digest
 ```
 
 **The storage seam.** Every screen talks to `HabitRepository` and nothing else. Two
 adapters implement it identically: **Supabase** takes over whenever
 `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are set, and **localStorage** runs
-otherwise, so the app never fails to start. Swapping backends changes no component
-code — adding a third adapter (a different host, an offline queue) means writing one
-file, not touching the UI.
+otherwise, so the app never fails to start. Swapping backends changes no component code —
+adding a third adapter (another host, an offline queue) means writing one file.
 
-**Performance.** Recharts loads only on Progress and Together (`React.lazy`), keeping the
-first paint — the Today screen, the one you open twenty times a week — at ~170 KB gzipped.
+**Points are derived, never stored.** `scoring.ts` recomputes every participant's points,
+streaks and badges from their check-ins on the fly. There is no `point_events` or
+`user_badges` table that can drift out of sync, and correcting a check-in instantly fixes
+the leaderboard. The cost is one pass over the cohort's check-ins per render — fine at
+this scale, since they are loaded anyway.
+
+**Performance.** Recharts loads only on Progress (`React.lazy`); Challenge, Badges,
+Leaderboard, Together and Admin are lazy too, keeping the first paint small on a phone
+connection.
+
+---
+
+## The scoring model
+
+A single day can earn:
+
+| Source | Points |
+|---|---|
+| Each of the 5 daily wins | 10 (5 if logged as a bad day) |
+| Each of the 5 non-negotiables | 5 |
+| Perfect day — all wins + all non-negotiables, not a bad day | 15 |
+| Streak bonus, clean days only | +1 per consecutive day, capped at 10 |
+| Milestone — clean on day 7 / 14 / 21 / 30 | 50 / 100 / 150 / 300 |
+| Badges | 25–100 each, awarded once |
+
+Thirteen badges span streak, consistency, discipline, milestone and grit. A **clean day**
+is all five wins; a **perfect day** adds all five non-negotiables. An unchecked *today*
+never breaks a streak — only a finished, missed day does.
+
+The weekly leaderboard ranks the calendar week (Monday 00:00 → Sunday), deliberately
+separate from the challenge's own four-week arc.
+
+---
+
+## What carried over from the spreadsheet
+
+The original *Monthly Habit Tracker* drove the habits side, and its arithmetic is intact:
+
+- **Week bands** are calendar bands — days 1–7, 8–14, 15–21, 22–28, 29–end — not ISO
+  weeks, so week totals always reconcile to the month total (`lib/date.ts → weekBandOf`).
+- **Habit streaks** skip days a habit isn't scheduled for instead of counting them as
+  misses, and an unticked today never breaks a run (`lib/stats.ts → currentStreak`).
+- **Per-habit rate** is `done / target`, capped at 100%, so a 20-day reading goal hits
+  100% at 20 days rather than 20/30.
 
 ---
 
 ## Two modes
 
-The app runs in one of two modes, decided entirely by whether two environment
-variables are present.
+Which mode runs is decided entirely by whether two environment variables are present.
 
 | | No env vars | Supabase configured |
 |---|---|---|
-| Sign-in | none — opens straight to the tracker | email + password |
-| Identity | a switcher, act as either person | you are the account you signed into |
+| Sign-in | none — opens straight into the demo | email + password, open signup |
+| Identity | a "viewing as" switcher across the demo cohort | you are the account you signed into |
 | Storage | that browser only | shared database |
-| See each other's progress | ❌ | ✅ |
+| Cohort features | simulated | real — leaderboard, feed, buddy |
 
-The switcher exists only in the first mode. Once Supabase is on, you cannot tick
-your partner's habits — the database rejects it, so the UI doesn't offer it.
+Once Supabase is on you cannot act as another participant: the database rejects the write,
+so the UI doesn't offer it.
 
 ---
 
 ## Deploying: Supabase + Vercel
 
-Do these in order. Steps 1–4 are Supabase, 5–6 are Vercel.
+### 1. Create the project and run the schema
 
-### 1. Create the project
+At [supabase.com](https://supabase.com) → **New project**. Then, in **SQL Editor** → **New
+query**, paste and **Run** each file in `supabase/migrations/`, in order:
+`0001_init.sql`, then `0002_launch_hardening.sql`. Later changes ship as new numbered files.
 
-At [supabase.com](https://supabase.com) → **New project**. Pick a region near you
-and save the database password somewhere safe (you won't need it for this app,
-but you'll want it later).
+Expect `Success. No rows returned`. `NOTICE: policy ... does not exist, skipping` lines
+are normal — the scripts are written to be safely re-run, and contain no `drop table`,
+`delete` or `truncate`, so existing rows are never touched.
 
-### 2. Run the schema
+One exception: a database that already ran the *two-person* schema cannot be upgraded by
+re-running this file. The old tables key everything by `text` user ids, the new ones by
+`uuid`, and `create table if not exists` never changes a column type — so the script
+appears to succeed and then every insert fails. This project is new, so it does not apply
+to you; `verify.sql` query 7 detects it, and its trailing comment lists the drop order if
+you ever hit it.
 
-**SQL Editor** → **New query** → paste the whole of `supabase/schema.sql` → **Run**.
+### 2. Check what actually landed
 
-Expect `Success. No rows returned`. Some `NOTICE: policy ... does not exist,
-skipping` lines are normal — the script is written to be safely re-runnable.
+Run `supabase/verify.sql`. It reports which tables exist, whether RLS is on, whether
+`public_profiles` leaks email, whether the feed accepts broadcast rows, whether any `text`
+user ids survived from the old schema, and how many profiles and check-ins are live. Worth
+running before concluding that sync is broken.
 
-### 3. Create exactly two accounts
+### 3. Set the admin account
 
-**Authentication → Users → Add user → Create new user**, twice:
-
-- one for Manish, one for Anuradha
-- use real email addresses you can each access
-- set a password for each, and **tick "Auto Confirm User"** — otherwise the
-  account can't sign in until the email is confirmed
-
-Leave sign-ups disabled (**Authentication → Providers → Email**, turn off
-"Enable sign-ups") so nobody else can create an account on your deployment.
-
-### 4. Link those accounts to the two profiles
-
-This is the step people skip, and the app will tell you if you do — it shows
-"Account not linked yet" rather than an empty tracker.
-
-Copy each account's **User UID** from the users list, then run this in the SQL
-editor with the UUIDs pasted in:
+Everyone who signs up is a `member`. Sign up once in the app with your own email, then
+make yourself admin in **SQL Editor**:
 
 ```sql
-insert into public.app_users (id, auth_id, name, short_name, email) values
-  ('manish',   'PASTE-MANISH-UUID',   'Manish Tiwari',   'Manish',   'manish@example.com'),
-  ('anuradha', 'PASTE-ANURADHA-UUID', 'Anuradha Tiwari', 'Anuradha', 'anuradha@example.com')
-on conflict (id) do update
-  set auth_id = excluded.auth_id, email = excluded.email;
+update public.profiles set role = 'admin' where email = 'you@example.com';
 ```
 
-Use the same emails as the accounts you just created.
+Later promotions happen in **Cohort admin**. The `guard_profile_update` trigger means only
+an admin (or the SQL editor) can ever change a role, ban a user or edit `joined_at` — a
+hand-edited REST call cannot. Turn **Confirm email** on first, so nobody can sign up with
+an address that is not theirs.
+
+### 4. Leave sign-ups open
+
+**Authentication → Providers → Email → Enable sign-ups** stays on; the cohort joins
+itself. New accounts get a profile row from the trigger, and the app back-fills one at
+first sign-in if it is somehow missing.
 
 ### 5. Get the two keys
 
@@ -168,74 +202,94 @@ Use the same emails as the accounts you just created.
 - **Project URL** → `VITE_SUPABASE_URL`
 - **anon / public** key → `VITE_SUPABASE_ANON_KEY`
 
-The anon key is meant to be public — it ships in the browser bundle by design.
-What actually protects the data is the row-level security in step 2. Never use
-the `service_role` key here; it bypasses every policy.
+The anon key is meant to be public — it ships in the browser bundle by design. What
+protects the data is the row-level security from step 1. Never use the `service_role` key
+here; it bypasses every policy.
 
 ### 6. Deploy on Vercel
 
-Push the repo to GitHub, then at [vercel.com](https://vercel.com) → **Add New →
-Project** → import it.
+Push the repo to GitHub, then [vercel.com](https://vercel.com) → **Add New → Project** →
+import it.
 
 - Framework preset: **Vite** (auto-detected)
-- **Environment Variables**: add both from step 5, for **all** environments
+- **Environment Variables**: both from step 5, for **all** environments
 - **Deploy**
 
 `vercel.json` already handles SPA routing, so refreshing on `/#/tracker` works.
 
-> **The one thing that catches everyone:** environment variables are baked in at
-> build time. If you add or change them after deploying, you must **redeploy** —
-> Vercel → Deployments → ⋯ → Redeploy. Otherwise the live site silently keeps
-> using localStorage and it looks like sync is broken.
+> **The one thing that catches everyone:** environment variables are baked in at build
+> time. Add or change them after deploying and you must **redeploy** — otherwise the live
+> site silently keeps using localStorage and sync looks broken.
 
-### 7. Check it worked
+### 7. Nightly reminder (optional)
+
+```bash
+supabase functions deploy daily-reminder
+supabase secrets set RESEND_API_KEY=... RESEND_FROM="Project 30 <mail@yourdomain>" APP_URL=https://your-app
+```
+
+Then run `supabase/cron.sql` in the SQL editor, after replacing the `<PROJECT_REF>` and
+`<SERVICE_ROLE_KEY>` tokens. The file deliberately ships with no real key — the
+service-role key bypasses every policy, so keep the filled-in copy out of git.
+
+At 22:15 IST, anyone who has not logged the day gets a personal email with their streak on
+the line; the admin optionally gets one WhatsApp line with the cohort number.
+
+### 8. Check it worked
 
 Open the URL. You should see a **sign-in screen**, not the tracker. Then:
 
-1. Sign in as Manish, tick a habit.
-2. Open the same URL in a private window, sign in as Anuradha.
-3. Go to **Together** — Manish's tick should be there.
+1. Sign in as the admin, tick a habit and post a cheer to the group feed.
+2. Open the same URL in a private window, sign in as a second account.
+3. **Leaderboard** should rank both; **Community** should show the feed post.
 
-If you see the tracker without signing in, the env vars didn't reach the build
-(redeploy). If you see "Account not linked yet", step 4 is missing or the UUID
-is wrong.
+If you see the tracker without signing in, the env vars didn't reach the build (redeploy).
 
 ---
 
 ## What the security policies actually do
 
-Verified against a real Postgres instance, not assumed:
-
 | | Result |
 |---|---|
-| Each of you reads the other's habits and completions | allowed |
-| Mood logs | private to their owner |
-| Ticking a habit as your partner | rejected |
-| Editing your partner's habit | affects nothing |
-| Sending an encouragement "from" your partner | rejected |
-| A signed-in account that isn't one of the two | sees nothing, writes nothing |
+| Read the roster for leaderboards / feed | allowed, via the `public_profiles` view — no email exposed, banned users hidden |
+| Read another participant's habits or completions | admin only |
+| Read another participant's check-ins | score fields only (wins, non-negotiables, day), via `leaderboard_checkins`; journal, notes and mood stay private |
+| Submit a check-in for a future day, a wrong day number, or a day older than 2 days | rejected by a trigger |
+| Edit your own `banned`, `joined_at`, `email` or `role`, or lower your level | rejected by a trigger |
+| Anything while logged out | nothing is readable |
+| Mood logs | strictly private to their owner |
+| Write a check-in or habit as somebody else | rejected |
+| Send an encouragement "from" your partner | rejected |
+| Delete someone else's feed post | admin only |
+| Change anyone's `role` | admin only — by policy *and* trigger |
+| A banned account | can read but every write is rejected |
 
-The last row is the important one: access isn't hidden in the UI, it's enforced
-in the database. Someone who found your URL and made an account would see an
-empty app, because the policies admit only the two rows in `app_users`.
+Access is not hidden in the UI, it is enforced in the database. The roster goes through a
+view rather than a widened `profiles` policy, because 150 people need to see each other's
+names and levels while emails stay private.
+
+Private journal-style data (personal commitments and reflections) never leaves the device
+and is namespaced per participant, so two people sharing a browser cannot read each
+other's entries.
 
 ---
 
 ## Design notes
 
-- **Two identity colours only**, and they are validated rather than chosen by eye:
-  Manish `#5B47D6` / Anuradha `#D64780` in light, `#8B7BF0` / `#DE5C8D` in dark. Both
-  pairs clear colour-vision-deficiency separation (ΔE 16.2 / 15.4 against an ≥8 target)
-  and 3:1 contrast on their surfaces. Category hues appear only inside completed cells
-  and small chips, never as page decoration.
+- **Identity colours are validated, not chosen by eye.** The two founders keep
+  `#5B47D6` / `#D64780` in light and `#8B7BF0` / `#DE5C8D` in dark — both pairs clear
+  colour-vision-deficiency separation and 3:1 contrast on their surfaces. Beyond them each
+  participant hashes to one of twelve accent hues (`utils.ts → accentVarFor`), so a large
+  cohort still gets stable, distinguishable colours. Category hues appear only inside
+  completed cells and small chips, never as page decoration.
 - **The monthly grid keeps the sheet's shape** — habits down, days across — because it is
   genuinely the best way to spot a broken chain. What changed: no ruled cell borders, a
-  sticky habit column that carries its own rate meter, and completed cells in the habit's
-  own category colour so each row reads as a distinct chain.
+  sticky habit column carrying its own rate meter, and completed cells in the habit's own
+  category colour so each row reads as a distinct chain.
 - **Mobile is a different interaction, not a shrunk table.** A 31-column grid is unusable
   on a phone, so the phone layout is a scrollable day strip → that day's checklist →
-  per-habit month chains underneath. The tracker also comes *first* on mobile; the
-  summary cards sit below it, because the point of opening the app is to tick things off.
+  per-habit month chains underneath. The tracker comes *first* on mobile, because the
+  point of opening the app is to tick things off.
 - **Charts follow one rule set**: single-series charts carry no legend (the title names
   them), the two-series comparison always shows a legend, values wear text colours rather
   than series colours, and every axis is a single scale — no dual-axis charts anywhere.
@@ -244,8 +298,9 @@ empty app, because the policies admit only the two rows in `app_users`.
 
 ## Verified
 
-Typecheck and production build are clean. Twelve interaction paths were exercised in a
-real browser: toggling a habit, persistence across reload, check-all/reset, switching
-users, grid cell toggling, future days staying disabled, creating a habit and seeing it
-appear on Today, month navigation, chart recolouring on theme change, and posting an
-encouragement. No console or page errors on any screen at desktop or mobile width.
+Typecheck and the production build are clean. Exercised in a real browser: the nightly
+check-in flow, points/streak/badge recomputation against a hand-checked fixture, weekly vs
+season leaderboard ordering, buddy pairing and the group feed, the admin gate in both
+directions, level/role/buddy writes and feed deletion with persistence confirmed in
+storage, and per-participant isolation of private commitments. No console or page errors on
+any screen at desktop or mobile width.

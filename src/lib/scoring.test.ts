@@ -1,0 +1,162 @@
+import { describe, expect, it } from "vitest";
+import type { CheckIn } from "./types";
+import { p30Date } from "./p30";
+import { makeUser } from "./utils";
+import {
+  buildLeaderboard,
+  scoreAllUsers,
+  scoreUser,
+  streakMultiplier,
+  weekKeyOf,
+} from "./scoring";
+
+const ALL_WINS = { body: true, fuel: true, mind: true, build: true, document: true };
+const NO_WINS = { body: false, fuel: false, mind: false, build: false, document: false };
+const ALL_RULES = { wake: true, sleep: true, phone: true, checkin: true, "never-twice": true };
+
+function checkIn(day: number, over: Partial<CheckIn> = {}): CheckIn {
+  return {
+    userId: "u1",
+    date: p30Date(day),
+    day,
+    level: "standard",
+    badDay: false,
+    wins: ALL_WINS,
+    nonNegotiables: ALL_RULES,
+    createdAt: p30Date(day),
+    updatedAt: p30Date(day),
+    ...over,
+  };
+}
+
+/** Perfect check-ins for days 1..n in a row. */
+const run = (n: number): CheckIn[] => Array.from({ length: n }, (_, i) => checkIn(i + 1));
+
+describe("streakMultiplier", () => {
+  it("steps up at 3, 7 and 14 clean days", () => {
+    expect(streakMultiplier(0)).toBe(1);
+    expect(streakMultiplier(2)).toBe(1);
+    expect(streakMultiplier(3)).toBe(1.1);
+    expect(streakMultiplier(6)).toBe(1.1);
+    expect(streakMultiplier(7)).toBe(1.25);
+    expect(streakMultiplier(13)).toBe(1.25);
+    expect(streakMultiplier(14)).toBe(1.5);
+    expect(streakMultiplier(30)).toBe(1.5);
+  });
+});
+
+describe("scoreUser", () => {
+  it("scores a perfect first day with no multiplier", () => {
+    const b = scoreUser("u1", run(1)).days[0].breakdown;
+    expect(b.wins).toBe(50);
+    expect(b.nonNeg).toBe(25);
+    expect(b.perfect).toBe(15);
+    expect(b.streak).toBe(0);
+  });
+
+  it("applies x1.1 to the day's base points on day 3 of a streak", () => {
+    const days = scoreUser("u1", run(3)).days;
+    expect(days[1].breakdown.streak).toBe(0);
+    expect(days[2].breakdown.streak).toBe(9); // 90 base x 0.1
+  });
+
+  it("applies x1.25 at 7 and x1.5 at 14", () => {
+    const days = scoreUser("u1", run(14)).days;
+    expect(days[6].breakdown.streak).toBe(23); // round(90 x 0.25)
+    expect(days[13].breakdown.streak).toBe(45); // 90 x 0.5
+  });
+
+  it("resets the multiplier after a missed day", () => {
+    const checkIns = [...run(5), ...[7, 8].map((d) => checkIn(d))]; // day 6 missed
+    const s = scoreUser("u1", checkIns);
+    expect(s.days[4].breakdown.streak).toBeGreaterThan(0);
+    expect(s.days[6].streak).toBe(1);
+    expect(s.days[6].breakdown.streak).toBe(0);
+    expect(s.longestStreak).toBe(5);
+  });
+
+  it("does not multiply a day that is not clean", () => {
+    const checkIns = [
+      ...run(3),
+      checkIn(4, { wins: { ...ALL_WINS, document: false } }),
+    ];
+    const d4 = scoreUser("u1", checkIns).days[3];
+    expect(d4.clean).toBe(false);
+    expect(d4.breakdown.streak).toBe(0);
+    expect(d4.streak).toBe(0);
+  });
+
+  it("halves win points on a bad day and gives no perfect bonus", () => {
+    const b = scoreUser("u1", [checkIn(1, { badDay: true })]).days[0].breakdown;
+    expect(b.wins).toBe(25);
+    expect(b.perfect).toBe(0);
+  });
+
+  it("gives 5 points per ground rule and 10 per win on a partial day", () => {
+    const c = checkIn(1, {
+      wins: { ...NO_WINS, body: true, mind: true },
+      nonNegotiables: { wake: true, sleep: true },
+    });
+    const b = scoreUser("u1", [c]).days[0].breakdown;
+    expect(b.wins).toBe(20);
+    expect(b.nonNeg).toBe(10);
+    expect(b.perfect).toBe(0);
+  });
+
+  it("adds the Day 7 milestone only when the day is clean", () => {
+    const clean = scoreUser("u1", run(7)).days[6].breakdown.milestone;
+    const messy = scoreUser("u1", [
+      ...run(6),
+      checkIn(7, { wins: { ...ALL_WINS, fuel: false } }),
+    ]).days[6].breakdown.milestone;
+    expect(clean).toBe(50);
+    expect(messy).toBe(0);
+  });
+
+  it("ignores another user's check-ins and returns zero for nobody", () => {
+    expect(scoreUser("u1", run(3).map((c) => ({ ...c, userId: "u2" }))).points).toBe(0);
+    expect(scoreUser("u1", []).points).toBe(0);
+  });
+
+  it("totals the days plus badges", () => {
+    const s = scoreUser("u1", run(3));
+    const sum = s.days.reduce((n, d) => n + d.points, 0);
+    expect(s.points).toBe(sum);
+  });
+});
+
+describe("buildLeaderboard", () => {
+  const mk = (id: string, joinedAt: string, level: "starter" | "standard" | "athlete" = "standard") =>
+    makeUser({ id, name: id, email: `${id}@example.com`, level, joinedAt });
+
+  it("ranks by points, highest first", () => {
+    const users = [mk("a", "2026-11-01T00:00:00Z"), mk("b", "2026-11-01T00:00:00Z")];
+    const checkIns = [...run(1).map((c) => ({ ...c, userId: "a" })), ...run(3).map((c) => ({ ...c, userId: "b" }))];
+    const rows = buildLeaderboard(users, scoreAllUsers(users, checkIns));
+    expect(rows.map((r) => r.userId)).toEqual(["b", "a"]);
+  });
+
+  it("breaks an exact tie by earliest join date", () => {
+    const users = [mk("late", "2026-11-05T00:00:00Z"), mk("early", "2026-11-01T00:00:00Z")];
+    const rows = buildLeaderboard(users, scoreAllUsers(users, []));
+    expect(rows.map((r) => r.userId)).toEqual(["early", "late"]);
+  });
+
+  it("ranks only the users it is given (a level board)", () => {
+    const users = [mk("s", "2026-11-01T00:00:00Z", "starter"), mk("a", "2026-11-01T00:00:00Z", "athlete")];
+    const scores = scoreAllUsers(users, []);
+    const starters = buildLeaderboard(users.filter((u) => u.level === "starter"), scores);
+    expect(starters.map((r) => r.userId)).toEqual(["s"]);
+  });
+
+  it("counts only the chosen week when a week key is passed", () => {
+    const users = [mk("a", "2026-11-01T00:00:00Z")];
+    const checkIns = run(10).map((c) => ({ ...c, userId: "a" }));
+    const scores = scoreAllUsers(users, checkIns);
+    const week1 = weekKeyOf(p30Date(1));
+    const [weekly] = buildLeaderboard(users, scores, week1);
+    const [season] = buildLeaderboard(users, scores);
+    expect(weekly.scoreValue).toBeGreaterThan(0);
+    expect(weekly.scoreValue).toBeLessThan(season.scoreValue);
+  });
+});

@@ -1,4 +1,4 @@
-import type { AppData, Encouragement, GalleryPhoto, Habit, Mood, PairGoal, UserId } from "../types";
+import type { AppData, Baseline, CheckIn, Encouragement, GalleryPhoto, Habit, Mood, P30Commitment, PairGoal, User, UserId } from "../types";
 import { localRepository } from "./local";
 import { createSupabaseRepository } from "./supabase";
 import { isSupabaseConfigured } from "../supabaseClient";
@@ -16,6 +16,14 @@ export interface HabitRepository {
 
   load(): Promise<AppData>;
 
+  /** Create-or-update a participant profile (display name, level, buddy…). */
+  upsertProfile(user: User): Promise<void>;
+  /**
+   * Admin-only write of another participant's row, including `role`. The DB
+   * guard (RLS + `prevent_role_escalation`) rejects it for non-admins.
+   */
+  adminUpdateUser(user: User): Promise<void>;
+
   toggleCompletion(userId: UserId, habitId: string, date: string, next: boolean): Promise<void>;
   /** Bulk set for "check all" / "reset day". */
   setDayCompletions(userId: UserId, habitIds: string[], date: string, next: boolean): Promise<void>;
@@ -26,13 +34,20 @@ export interface HabitRepository {
 
   setMood(userId: UserId, date: string, mood: Mood): Promise<void>;
   addEncouragement(e: Encouragement): Promise<void>;
+  /** Admin-only removal of a cheer from the community feed. */
+  deleteEncouragement(id: string): Promise<void>;
 
   addPhoto(photo: GalleryPhoto): Promise<void>;
   deletePhoto(photoId: string): Promise<void>;
 
   upsertGoal(goal: PairGoal): Promise<void>;
   deleteGoal(goalId: string): Promise<void>;
-  updateGoalProgress(goalId: string, currentAmount: number, completed?: boolean, completedBy?: UserId | "both"): Promise<void>;
+  updateGoalProgress(goalId: string, currentAmount: number, completed?: boolean, completedBy?: UserId): Promise<void>;
+
+  /** Project 30 daily engine: nightly check-ins, commitment, baselines. */
+  upsertCheckIn(checkIn: CheckIn): Promise<void>;
+  upsertCommitment(commitment: P30Commitment): Promise<void>;
+  upsertBaseline(baseline: Baseline): Promise<void>;
 
   /** Push updates from the other user. Returns an unsubscribe function. */
   subscribe?(onChange: (data: AppData) => void): () => void;

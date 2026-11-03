@@ -8,8 +8,6 @@ const TOKENS = [
   "card",
   "border",
   "success",
-  "u-manish",
-  "u-anuradha",
 ] as const;
 type Token = (typeof TOKENS)[number];
 

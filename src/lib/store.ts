@@ -1,21 +1,54 @@
+import { useMemo } from "react";
 import { create } from "zustand";
 import type {
   AppData,
+  Baseline,
+  BaselinePhase,
+  CheckIn,
   Encouragement,
   GalleryPhoto,
   Habit,
+  Level,
   MonthKey,
   Mood,
+  P30Commitment,
   PairGoal,
   ReactionKind,
+  User,
   UserId,
 } from "./types";
 import { getRepository } from "./repository";
-import { DEFAULT_MONTH, USERS } from "./seed";
+import { DEFAULT_DEMO_USER, DEFAULT_MONTH } from "./seed";
 import { todayISO } from "./date";
-import { uid } from "./utils";
+import { makeUser, uid } from "./utils";
+import { canChangeLevel } from "./p30";
+import { scoreAllUsers, scoreUser, type UserScore } from "./scoring";
 
-const EMPTY: AppData = { habits: [], completions: [], moods: [], encouragements: [], photos: [], goals: [], challenges: [], unlockedBadges: {} };
+const EMPTY: AppData = {
+  users: [],
+  habits: [],
+  completions: [],
+  moods: [],
+  encouragements: [],
+  photos: [],
+  goals: [],
+  challenges: [],
+  unlockedBadges: {},
+  checkIns: [],
+  commitments: {},
+  baselines: [],
+};
+
+/** Stand-in so a missing profile never crashes the UI. Cached per id for a stable reference. */
+const placeholderCache = new Map<UserId, User>();
+function placeholder(id: UserId): User {
+  let cached = placeholderCache.get(id);
+  if (!cached) {
+    cached = makeUser({ id, name: "Participant", email: "" });
+    placeholderCache.set(id, cached);
+  }
+  return cached;
+}
 
 interface AppState {
   data: AppData;
@@ -30,6 +63,11 @@ interface AppState {
   setMonth: (key: MonthKey) => void;
   setFocusDate: (iso: string) => void;
 
+  /** Persist a change to the current user's own profile (display name, level…). */
+  updateProfile: (patch: Partial<User>) => Promise<void>;
+  /** Admin-only: change another participant's name, level, role or buddy. */
+  adminSetUser: (targetId: UserId, patch: Partial<User>) => Promise<void>;
+
   toggle: (habitId: string, date: string) => Promise<void>;
   setDay: (habitIds: string[], date: string, next: boolean) => Promise<void>;
 
@@ -38,7 +76,12 @@ interface AppState {
   reorderHabits: (habits: Habit[]) => Promise<void>;
 
   logMood: (date: string, mood: Mood) => Promise<void>;
-  encourage: (to: UserId, kind: ReactionKind, message: string) => Promise<void>;
+  /** Post encouragement. `to = null` broadcasts to the shared group feed. */
+  encourage: (to: UserId | null, kind: ReactionKind, message: string) => Promise<void>;
+  /** Pick (or clear) the current participant's accountability buddy. */
+  setBuddy: (buddyId: UserId | null) => Promise<void>;
+  /** Admin-only: take down a post from the community feed. */
+  removeCheer: (id: string) => Promise<void>;
 
   addPhoto: (url: string, caption?: string) => Promise<void>;
   deletePhoto: (photoId: string) => Promise<void>;
@@ -48,13 +91,20 @@ interface AppState {
   updateGoalProgress: (goalId: string, currentAmount: number) => Promise<void>;
   toggleGoalCompleted: (goalId: string) => Promise<void>;
 
+  /** Project 30 daily engine. */
+  saveCheckIn: (checkIn: CheckIn) => Promise<void>;
+  saveCommitment: (commitment: P30Commitment) => Promise<void>;
+  saveBaseline: (baseline: Baseline) => Promise<void>;
+  /** Change level (up or sideways, never down) on the profile + commitment. */
+  setLevel: (level: Level) => Promise<void>;
+
   resetDemo: () => Promise<void>;
 }
 
 export const useApp = create<AppState>((set, get) => ({
   data: EMPTY,
   ready: false,
-  currentUserId: "manish",
+  currentUserId: DEFAULT_DEMO_USER,
   month: DEFAULT_MONTH,
   focusDate: todayISO(),
 
@@ -69,6 +119,41 @@ export const useApp = create<AppState>((set, get) => ({
   setUser: (id) => set({ currentUserId: id }),
   setMonth: (month) => set({ month }),
   setFocusDate: (focusDate) => set({ focusDate }),
+
+  async updateProfile(patch) {
+    const { data, currentUserId } = get();
+    const previous = data;
+    const existing = data.users.find((u) => u.id === currentUserId);
+    if (!existing) return;
+    const updated: User = { ...existing, ...patch, id: currentUserId };
+    set({
+      data: { ...data, users: data.users.map((u) => (u.id === currentUserId ? updated : u)) },
+    });
+    try {
+      await getRepository().upsertProfile(updated);
+    } catch (err) {
+      console.error("Failed to update profile, rolling back", err);
+      set({ data: previous });
+    }
+  },
+
+  async adminSetUser(targetId, patch) {
+    const { data } = get();
+    const existing = data.users.find((u) => u.id === targetId);
+    if (!existing) return;
+    const previous = data;
+    const updated: User = { ...existing, ...patch, id: targetId };
+    set({
+      data: { ...data, users: data.users.map((u) => (u.id === targetId ? updated : u)) },
+    });
+    try {
+      await getRepository().adminUpdateUser(updated);
+    } catch (err) {
+      console.error("Failed to update participant, rolling back", err);
+      set({ data: previous });
+      throw err;
+    }
+  },
 
   async toggle(habitId, date) {
     const { data, currentUserId } = get();
@@ -183,7 +268,7 @@ export const useApp = create<AppState>((set, get) => ({
 
   async encourage(to, kind, message) {
     const { data, currentUserId } = get();
-    if (to === currentUserId) return;
+    if (to === currentUserId) return; // never DM yourself
     const previous = data;
     const e: Encouragement = {
       id: uid("enc"),
@@ -200,6 +285,23 @@ export const useApp = create<AppState>((set, get) => ({
     } catch (err) {
       console.error("Failed to send encouragement, rolling back", err);
       set({ data: previous });
+    }
+  },
+
+  async setBuddy(buddyId) {
+    await get().updateProfile({ buddyId });
+  },
+
+  async removeCheer(id) {
+    const { data } = get();
+    const previous = data;
+    set({ data: { ...data, encouragements: data.encouragements.filter((e) => e.id !== id) } });
+    try {
+      await getRepository().deleteEncouragement(id);
+    } catch (err) {
+      console.error("Failed to remove post, rolling back", err);
+      set({ data: previous });
+      throw err;
     }
   },
 
@@ -235,12 +337,13 @@ export const useApp = create<AppState>((set, get) => ({
   },
 
   async saveGoal(goal) {
-    const { data } = get();
+    const { data, currentUserId } = get();
     const previous = data;
-    const existing = (data.goals || []).filter((g) => g.id !== goal.id);
-    set({ data: { ...data, goals: [goal, ...existing] } });
+    const withOwner: PairGoal = { ...goal, userId: goal.userId ?? currentUserId };
+    const existing = (data.goals || []).filter((g) => g.id !== withOwner.id);
+    set({ data: { ...data, goals: [withOwner, ...existing] } });
     try {
-      await getRepository().upsertGoal(goal);
+      await getRepository().upsertGoal(withOwner);
     } catch (err) {
       console.error("Failed to save goal, rolling back", err);
       set({ data: previous });
@@ -312,6 +415,68 @@ export const useApp = create<AppState>((set, get) => ({
     }
   },
 
+  async saveCheckIn(checkIn) {
+    const { data } = get();
+    const previous = data;
+    const stamped: CheckIn = { ...checkIn, updatedAt: new Date().toISOString() };
+    const others = (data.checkIns || []).filter(
+      (c) => !(c.userId === stamped.userId && c.date === stamped.date),
+    );
+    set({ data: { ...data, checkIns: [...others, stamped] } });
+    try {
+      await getRepository().upsertCheckIn(stamped);
+    } catch (err) {
+      console.error("Failed to save check-in, rolling back", err);
+      set({ data: previous });
+    }
+  },
+
+  async saveCommitment(commitment) {
+    const { data } = get();
+    const previous = data;
+    const stamped: P30Commitment = { ...commitment, updatedAt: new Date().toISOString() };
+    set({
+      data: {
+        ...data,
+        commitments: { ...(data.commitments || {}), [stamped.userId]: stamped },
+      },
+    });
+    try {
+      await getRepository().upsertCommitment(stamped);
+    } catch (err) {
+      console.error("Failed to save commitment, rolling back", err);
+      set({ data: previous });
+    }
+  },
+
+  async saveBaseline(baseline) {
+    const { data } = get();
+    const previous = data;
+    const stamped: Baseline = { ...baseline, updatedAt: new Date().toISOString() };
+    const others = (data.baselines || []).filter(
+      (b) => !(b.userId === stamped.userId && b.phase === stamped.phase),
+    );
+    set({ data: { ...data, baselines: [...others, stamped] } });
+    try {
+      await getRepository().upsertBaseline(stamped);
+    } catch (err) {
+      console.error("Failed to save baseline, rolling back", err);
+      set({ data: previous });
+    }
+  },
+
+  async setLevel(level) {
+    const { data, currentUserId } = get();
+    // Never downgrade mid-challenge.
+    const me = data.users.find((u) => u.id === currentUserId);
+    if (me && !canChangeLevel(me.level, level)) return;
+    await get().updateProfile({ level });
+    const existing = data.commitments?.[currentUserId];
+    if (existing) {
+      await get().saveCommitment({ ...existing, level });
+    }
+  },
+
   async resetDemo() {
     try {
       const data = await getRepository().reset();
@@ -322,11 +487,76 @@ export const useApp = create<AppState>((set, get) => ({
   },
 }));
 
-/** The signed-in user object. */
-export const useCurrentUser = () => USERS[useApp((s) => s.currentUserId)];
+/** The signed-in participant's profile. */
+export const useCurrentProfile = (): User => {
+  const found = useApp((s) => s.data.users.find((u) => u.id === s.currentUserId));
+  const currentUserId = useApp((s) => s.currentUserId);
+  return found ?? placeholder(currentUserId);
+};
 
-/** The other person — this app only ever has two. */
-export const usePartner = () =>
-  USERS[useApp((s) => (s.currentUserId === "manish" ? "anuradha" : "manish"))];
+/** Look up any participant by id; falls back to a neutral placeholder. */
+export const useProfile = (id: UserId): User =>
+  useApp((s) => s.data.users.find((u) => u.id === id)) ?? placeholder(id);
 
-export const partnerOf = (id: UserId): UserId => (id === "manish" ? "anuradha" : "manish");
+/** The whole visible participant directory. */
+export const useAllProfiles = (): User[] => useApp((s) => s.data.users);
+
+/** True when the signed-in participant may open the admin surface. */
+export const useIsAdmin = (): boolean =>
+  useApp((s) => s.data.users.find((u) => u.id === s.currentUserId)?.role === "admin");
+
+/** The current user's assigned buddy, or null (buddy system is a later phase). */
+export const useBuddy = (): User | null =>
+  useApp((s) => {
+    const me = s.data.users.find((u) => u.id === s.currentUserId);
+    if (!me?.buddyId) return null;
+    return s.data.users.find((u) => u.id === me.buddyId) ?? null;
+  });
+
+/** All of the current user's Project 30 check-ins. */
+export const useMyCheckIns = (): CheckIn[] => {
+  const checkIns = useApp((s) => s.data.checkIns);
+  const currentUserId = useApp((s) => s.currentUserId);
+  return useMemo(
+    () => (checkIns || []).filter((c) => c.userId === currentUserId),
+    [checkIns, currentUserId],
+  );
+};
+
+/** The current user's check-in for a specific ISO day, if any. */
+export const useMyCheckIn = (date: string): CheckIn | undefined =>
+  useApp((s) =>
+    (s.data.checkIns || []).find(
+      (c) => c.userId === s.currentUserId && c.date === date,
+    ),
+  );
+
+/** The current user's "My Commitment", if they've filled it in. */
+export const useMyCommitment = (): P30Commitment | undefined =>
+  useApp((s) => s.data.commitments?.[s.currentUserId]);
+
+/** The current user's Day 0 or Day 30 baseline. */
+export const useMyBaseline = (phase: BaselinePhase): Baseline | undefined =>
+  useApp((s) =>
+    (s.data.baselines || []).find(
+      (b) => b.userId === s.currentUserId && b.phase === phase,
+    ),
+  );
+
+/* -------------------------------------------------------------------------- */
+/* Derived scoring (points · streaks · badges) — recomputed from check-ins     */
+/* -------------------------------------------------------------------------- */
+
+/** The current participant's full Project 30 score. */
+export const useMyScore = (): UserScore => {
+  const checkIns = useApp((s) => s.data.checkIns);
+  const currentUserId = useApp((s) => s.currentUserId);
+  return useMemo(() => scoreUser(currentUserId, checkIns || []), [checkIns, currentUserId]);
+};
+
+/** Every participant's score, keyed by id — the source for the leaderboards. */
+export const useCohortScores = (): Record<UserId, UserScore> => {
+  const checkIns = useApp((s) => s.data.checkIns);
+  const users = useApp((s) => s.data.users);
+  return useMemo(() => scoreAllUsers(users, checkIns || []), [checkIns, users]);
+};

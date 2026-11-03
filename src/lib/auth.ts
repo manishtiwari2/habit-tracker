@@ -1,50 +1,63 @@
 import { create } from "zustand";
-import type { UserId } from "./types";
+import type { Level, UserId } from "./types";
 import { getSupabase, isSupabaseConfigured } from "./supabaseClient";
+import { getRepository } from "./repository";
+import { makeUser, nameFromEmail } from "./utils";
 
-export const USER_CREDENTIALS: Record<string, { userId: UserId; dob: string }> = {
-  "manishtiwari2578@gmail.com": { userId: "manish", dob: "24012006" },
-  "anuradhatiwari2401@gmail.com": { userId: "anuradha", dob: "30062006" },
-};
+/**
+ * Project 30 uses open signup: anyone can create an account with an email and
+ * password. In hosted mode a database trigger provisions a `profiles` row the
+ * moment the auth user is created (see supabase/schema.sql); we still verify
+ * and back-fill it here so a missing row never strands a participant.
+ *
+ * Without a backend the app runs as a single-device demo: signing in mints a
+ * local profile derived from the email and persists it to the local store.
+ */
 
-export function getUserIdByEmail(email: string): UserId | null {
-  const normalized = email.trim().toLowerCase();
-  return USER_CREDENTIALS[normalized]?.userId ?? null;
+const AUTH_STORAGE_KEY = "habit-os:auth";
+
+export type AuthStatus = "loading" | "signed-out" | "signed-in";
+
+interface StoredLocalAuth {
+  id: UserId;
+  email: string;
+  name: string;
+  level: Level;
 }
-
-const AUTH_STORAGE_KEY = "habit-os:auth-email";
-
-export type AuthStatus =
-  | "loading"
-  | "signed-out"
-  | "unprovisioned"
-  | "signed-in";
 
 interface AuthState {
   status: AuthStatus;
   userId: UserId | null;
   email: string | null;
   error: string | null;
+  /** Non-error notice, e.g. "check your email to confirm". */
+  notice: string | null;
 
   init: () => Promise<void>;
-  signIn: (email: string, password?: string) => Promise<void>;
+  signIn: (email: string, password: string) => Promise<void>;
+  signUp: (email: string, password: string, name: string, level: Level) => Promise<void>;
   signOut: () => Promise<void>;
 }
 
-async function resolveAppUser(authId: string, email?: string): Promise<UserId | null> {
-  if (email) {
-    const directUser = getUserIdByEmail(email);
-    if (directUser) return directUser;
+function localIdFromEmail(email: string): UserId {
+  return `local-${email.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
+}
+
+function readStoredLocal(): StoredLocalAuth | null {
+  try {
+    const raw = localStorage.getItem(AUTH_STORAGE_KEY);
+    return raw ? (JSON.parse(raw) as StoredLocalAuth) : null;
+  } catch {
+    return null;
   }
+}
 
-  const { data, error } = await getSupabase()
-    .from("app_users")
-    .select("id")
-    .eq("auth_id", authId)
-    .maybeSingle();
-
-  if (error || !data) return null;
-  return data.id as UserId;
+function writeStoredLocal(value: StoredLocalAuth) {
+  try {
+    localStorage.setItem(AUTH_STORAGE_KEY, JSON.stringify(value));
+  } catch {
+    /* storage blocked */
+  }
 }
 
 export const useAuth = create<AuthState>((set) => ({
@@ -52,22 +65,24 @@ export const useAuth = create<AuthState>((set) => ({
   userId: null,
   email: null,
   error: null,
+  notice: null,
 
   async init() {
     if (!isSupabaseConfigured()) {
-      try {
-        const savedEmail = localStorage.getItem(AUTH_STORAGE_KEY);
-        if (savedEmail) {
-          const userId = getUserIdByEmail(savedEmail);
-          if (userId) {
-            set({ status: "signed-in", userId, email: savedEmail, error: null });
-            return;
-          }
+      const stored = readStoredLocal();
+      if (stored) {
+        // Only back-fill a genuinely missing profile — upserting here would
+        // reset the role and buddy an admin may have set for this demo user.
+        const existing = await getRepository().load();
+        if (!existing.users.some((u) => u.id === stored.id)) {
+          await getRepository().upsertProfile(
+            makeUser({ id: stored.id, name: stored.name, email: stored.email, level: stored.level }),
+          );
         }
-      } catch {
-        /* storage blocked */
+        set({ status: "signed-in", userId: stored.id, email: stored.email, error: null, notice: null });
+        return;
       }
-      set({ status: "signed-out", userId: null, email: null, error: null });
+      set({ status: "signed-out", userId: null, email: null, error: null, notice: null });
       return;
     }
 
@@ -78,27 +93,9 @@ export const useAuth = create<AuthState>((set) => ({
         set({ status: "signed-out", userId: null, email: null });
         return;
       }
-
-      if (session.user.email) {
-        const check = getUserIdByEmail(session.user.email);
-        if (!check) {
-          await sb.auth.signOut();
-          set({
-            status: "signed-out",
-            userId: null,
-            email: null,
-            error: "Access denied.",
-          });
-          return;
-        }
-      }
-
-      const userId = await resolveAppUser(session.user.id, session.user.email);
-      set({
-        status: userId ? "signed-in" : "unprovisioned",
-        userId,
-        email: session.user.email ?? null,
-      });
+      const email = session.user.email ?? "";
+      await ensureHostedProfile(session.user.id, email);
+      set({ status: "signed-in", userId: session.user.id, email, error: null, notice: null });
     };
 
     const { data } = await sb.auth.getSession();
@@ -110,47 +107,71 @@ export const useAuth = create<AuthState>((set) => ({
   },
 
   async signIn(email, password) {
-    set({ error: null });
+    set({ error: null, notice: null });
     const cleanEmail = email.trim().toLowerCase();
     const cleanPassword = (password || "").trim();
-    const cred = USER_CREDENTIALS[cleanEmail];
-
-    if (!cred || cred.dob !== cleanPassword) {
-      set({ error: "Invalid email or password." });
-      return;
-    }
 
     if (!isSupabaseConfigured()) {
-      try {
-        localStorage.setItem(AUTH_STORAGE_KEY, cleanEmail);
-      } catch {
-        /* local storage disabled */
-      }
-      set({
-        status: "signed-in",
-        userId: cred.userId,
-        email: cleanEmail,
-        error: null,
-      });
+      const id = localIdFromEmail(cleanEmail);
+      const name = nameFromEmail(cleanEmail);
+      await getRepository().upsertProfile(makeUser({ id, name, email: cleanEmail }));
+      writeStoredLocal({ id, email: cleanEmail, name, level: "starter" });
+      set({ status: "signed-in", userId: id, email: cleanEmail });
       return;
     }
 
     const sb = getSupabase();
-    const { data, error } = await sb.auth.signInWithPassword({
-      email: cleanEmail,
-      password: cleanPassword,
-    });
-
+    const { data, error } = await sb.auth.signInWithPassword({ email: cleanEmail, password: cleanPassword });
     if (error) {
       set({ error: error.message });
       return;
     }
-    const resolvedId = data.user ? await resolveAppUser(data.user.id, cleanEmail) : cred.userId;
-    set({
-      status: resolvedId ? "signed-in" : "unprovisioned",
-      userId: resolvedId ?? cred.userId,
-      email: data.user?.email ?? cleanEmail,
+    const id = data.user.id;
+    const em = data.user.email ?? cleanEmail;
+    await ensureHostedProfile(id, em);
+    set({ status: "signed-in", userId: id, email: em });
+  },
+
+  async signUp(email, password, name, level) {
+    set({ error: null, notice: null });
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanName = name.trim() || nameFromEmail(cleanEmail);
+
+    if (!isSupabaseConfigured()) {
+      const id = localIdFromEmail(cleanEmail);
+      await getRepository().upsertProfile(
+        makeUser({ id, name: cleanName, email: cleanEmail, level }),
+      );
+      writeStoredLocal({ id, email: cleanEmail, name: cleanName, level });
+      set({ status: "signed-in", userId: id, email: cleanEmail });
+      return;
+    }
+
+    const sb = getSupabase();
+    const { data, error } = await sb.auth.signUp({
+      email: cleanEmail,
+      password,
+      options: { data: { display_name: cleanName, level } },
     });
+    if (error) {
+      set({ error: error.message });
+      return;
+    }
+
+    // Email confirmation on: no session yet, so wait for the click-through.
+    if (!data.session) {
+      set({
+        status: "signed-out",
+        userId: null,
+        email: cleanEmail,
+        notice: "Account created. Check your email to confirm, then sign in.",
+      });
+      return;
+    }
+
+    const id = data.session.user.id;
+    await ensureHostedProfile(id, cleanEmail, { name: cleanName, level });
+    set({ status: "signed-in", userId: id, email: cleanEmail });
   },
 
   async signOut() {
@@ -166,6 +187,39 @@ export const useAuth = create<AuthState>((set) => ({
     } catch {
       /* ignore */
     }
-    set({ status: "signed-out", userId: null, email: null, error: null });
+    set({ status: "signed-out", userId: null, email: null, error: null, notice: null });
   },
 }));
+
+/**
+ * Guarantee a `profiles` row exists for the signed-in auth user and apply any
+ * first-run details (display name, level). Safe to call on every session
+ * change — it only inserts when the row is genuinely missing.
+ */
+async function ensureHostedProfile(
+  id: UserId,
+  email: string,
+  patch?: { name?: string; level?: Level },
+): Promise<void> {
+  const sb = getSupabase();
+  const { data } = await sb.from("profiles").select("id").eq("id", id).maybeSingle();
+
+  if (!data) {
+    await sb.from("profiles").insert({
+      id,
+      email,
+      display_name: patch?.name ?? nameFromEmail(email),
+      level: patch?.level ?? "starter",
+    });
+    return;
+  }
+
+  if (patch) {
+    const payload: { display_name?: string; level?: Level } = {};
+    if (patch.name) payload.display_name = patch.name;
+    if (patch.level) payload.level = patch.level;
+    if (Object.keys(payload).length > 0) {
+      await sb.from("profiles").update(payload).eq("id", id);
+    }
+  }
+}

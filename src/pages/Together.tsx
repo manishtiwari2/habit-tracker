@@ -1,379 +1,296 @@
-import { useEffect, useMemo, useState } from "react";
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
-import { Flame, Heart, PartyPopper, Send, Sparkles, ThumbsUp } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Link2, Send, Sparkles, Users2 } from "lucide-react";
 import type { ReactionKind, User, UserId } from "@/lib/types";
-import { useApp } from "@/lib/store";
-import { USERS, USER_LIST } from "@/lib/seed";
-import {
-  completionSet,
-  consistencyScore,
-  currentStreak,
-  dailySeries,
-  daySummary,
-  longestStreak,
-  monthSummary,
-  activeHabits,
-  recentActivity,
-} from "@/lib/stats";
-import { dayNumber, lastNDays, relativeDay, todayISO } from "@/lib/date";
+import { useApp, useCurrentProfile, useBuddy } from "@/lib/store";
+import { scoreUser } from "@/lib/scoring";
+import { LEVELS } from "@/lib/p30";
 import { Card, CardContent, CardLabel, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/field";
 import { Badge } from "@/components/ui/badge";
 import { Avatar } from "@/components/common/Avatar";
-import { Meter } from "@/components/common/Meter";
-import { ProgressRing } from "@/components/common/ProgressRing";
-import { ChartTooltip } from "@/components/charts/ChartTooltip";
-import { useChartTheme } from "@/lib/useChartTheme";
-import { cn, pct, timeAgo } from "@/lib/utils";
+import { cn, timeAgo } from "@/lib/utils";
 
-const REACTIONS: { kind: ReactionKind; icon: typeof Heart; label: string; text: string }[] = [
-  { kind: "fire", icon: Flame, label: "Streak", text: "That streak is serious. Keep the chain unbroken." },
-  { kind: "clap", icon: ThumbsUp, label: "Proud", text: "Really proud of how consistent you've been." },
-  { kind: "heart", icon: Heart, label: "Support", text: "Rough day is fine. Tomorrow's grid is empty and yours." },
-  { kind: "cheer", icon: Sparkles, label: "Cheer", text: "Go clear the board today. You've got this." },
-];
+const KIND_META: Record<ReactionKind, { emoji: string; label: string; canned: string }> = {
+  cheer: { emoji: "✨", label: "Cheer", canned: "Go close out today. You've got this." },
+  fire: { emoji: "🔥", label: "Streak", canned: "That streak is serious. Keep the chain unbroken." },
+  clap: { emoji: "👏", label: "Proud", canned: "Really proud of how consistent you've been." },
+  heart: { emoji: "❤️", label: "Support", canned: "A bad day is fine. Tomorrow's grid is empty and yours." },
+  note: { emoji: "💬", label: "Note", canned: "" },
+};
 
-function useUserSnapshot(userId: UserId) {
-  const data = useApp((s) => s.data);
-  const month = useApp((s) => s.month);
+const QUICK: ReactionKind[] = ["cheer", "fire", "clap", "heart"];
 
-  return useMemo(() => {
-    const today = todayISO();
-    const mine = data.completions.filter((c) => c.userId === userId);
-    const set = completionSet(mine);
-    const habits = activeHabits(data, userId);
+/** One participant's compact P30 stat trio for side-by-side comparison. */
+function StatPair({ me, buddy }: { me: User; buddy: User }) {
+  const checkIns = useApp((s) => s.data.checkIns) || [];
+  const mine = useMemo(() => scoreUser(me.id, checkIns), [me.id, checkIns]);
+  const theirs = useMemo(() => scoreUser(buddy.id, checkIns), [buddy.id, checkIns]);
 
-    return {
-      day: daySummary(data, userId, today),
-      month: monthSummary(data, userId, month),
-      score: consistencyScore(data, userId),
-      topStreak: habits.length ? Math.max(...habits.map((h) => currentStreak(h, set))) : 0,
-      longest: habits.length ? Math.max(...habits.map((h) => longestStreak(h, mine))) : 0,
-      activity: recentActivity(data, userId, 5),
-      habitCount: habits.length,
-    };
-  }, [data, userId, month]);
-}
-
-function PersonCard({ user, mine }: { user: User; mine: boolean }) {
-  const s = useUserSnapshot(user.id);
-  const hue = `var(${user.accentVar})`;
+  const rows: { label: string; a: number | string; b: number | string }[] = [
+    { label: "Points", a: mine.points, b: theirs.points },
+    { label: "Streak", a: `${mine.currentStreak}d`, b: `${theirs.currentStreak}d` },
+    { label: "Clean days", a: mine.cleanDays, b: theirs.cleanDays },
+    { label: "Badges", a: mine.badges.length, b: theirs.badges.length },
+  ];
 
   return (
-    <Card className={cn("relative overflow-hidden", mine && "ring-1 ring-inset")}
-      style={mine ? ({ "--tw-ring-color": `hsl(${hue} / 0.35)` } as React.CSSProperties) : undefined}
-    >
-      {/* A single hairline of the person's colour — enough to tell the two cards apart */}
-      <span className="absolute inset-x-0 top-0 h-[3px]" style={{ background: `hsl(${hue})` }} />
+    <div className="mt-4 overflow-hidden rounded-2xl border border-border">
+      {rows.map((r, i) => (
+        <div
+          key={r.label}
+          className={cn(
+            "grid grid-cols-[1fr_auto_1fr] items-center gap-2 px-3 py-2 text-[13px]",
+            i % 2 === 0 ? "bg-card/40" : "",
+          )}
+        >
+          <span className={cn("text-right font-bold tnum", Number(r.a) >= Number(r.b) ? "text-foreground" : "text-muted-foreground")}>
+            {r.a}
+          </span>
+          <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
+            {r.label}
+          </span>
+          <span className={cn("font-bold tnum", Number(r.b) >= Number(r.a) ? "text-foreground" : "text-muted-foreground")}>
+            {r.b}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
 
-      <CardContent className="space-y-5 pt-6">
-        <div className="flex items-center gap-3">
-          <Avatar user={user} size={44} />
-          <div className="min-w-0 flex-1">
+function BuddyCard() {
+  const users = useApp((s) => s.data.users);
+  const setBuddy = useApp((s) => s.setBuddy);
+  const me = useCurrentProfile();
+  const buddy = useBuddy();
+  const [pick, setPick] = useState("");
+
+  const others = users.filter((u) => u.id !== me.id);
+  // People who nominated you as their buddy — a mutual match lights up the pair.
+  const nominators = users.filter((u) => u.buddyId === me.id && u.id !== me.id);
+
+  if (buddy) {
+    return (
+      <Card>
+        <CardContent className="space-y-1">
+          <div className="flex items-center justify-between gap-3">
+            <CardTitle>Your buddy</CardTitle>
             <div className="flex items-center gap-2">
-              <span className="truncate text-[15px] font-semibold">{user.name}</span>
-              <Badge variant={mine ? "primary" : "outline"}>{mine ? "You" : "Partner"}</Badge>
+              {nominators.some((n) => n.id === buddy.id) ? (
+                <Badge variant="success">Mutual</Badge>
+              ) : (
+                <Badge variant="outline">One-way</Badge>
+              )}
+              <Button variant="ghost" size="sm" onClick={() => void setBuddy(null)}>
+                Unpair
+              </Button>
             </div>
-            <p className="text-[12px] text-muted-foreground">{s.habitCount} active habits</p>
           </div>
-          <ProgressRing value={s.day.pct} size={58} thickness={6} hue={hue}>
-            <span className="text-[13px] font-bold tnum">{Math.round(s.day.pct * 100)}</span>
-          </ProgressRing>
-        </div>
 
+          <div className="mt-1 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <Avatar user={me} size={38} />
+              <span className="text-[13px] font-semibold">{me.shortName}</span>
+            </div>
+            <Link2 className="size-4 shrink-0 text-muted-foreground" />
+            <div className="flex items-center gap-2">
+              <span className="text-[13px] font-semibold">{buddy.shortName}</span>
+              <Avatar user={buddy} size={38} />
+            </div>
+          </div>
+
+          <StatPair me={me} buddy={buddy} />
+
+          <p className="pt-1 text-[12px] text-muted-foreground">
+            Levels — you {LEVELS[me.level].label}, {buddy.shortName} {LEVELS[buddy.level].label}.
+            Switch buddy any time from the roster below.
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
+
+  return (
+    <Card>
+      <CardContent className="space-y-4">
         <div>
-          <div className="flex items-baseline justify-between">
-            <span className="text-[12.5px] text-muted-foreground">Today</span>
-            <span className="text-[13px] font-semibold tnum">
-              {s.day.done} / {s.day.total}
-            </span>
-          </div>
-          <Meter value={s.day.pct} hue={hue} className="mt-1.5" />
-
-          <div className="mt-3.5 flex items-baseline justify-between">
-            <span className="text-[12.5px] text-muted-foreground">This month</span>
-            <span className="text-[13px] font-semibold tnum">
-              {pct(s.month.pct)} · {s.month.done}/{s.month.target}
-            </span>
-          </div>
-          <Meter value={s.month.pct} hue={hue} className="mt-1.5" />
+          <CardTitle>Choose your buddy</CardTitle>
+          <p className="mt-1 text-[12.5px] text-muted-foreground">
+            Pair with one other participant to track each other side by side and swap nudges.
+          </p>
         </div>
 
-        <div className="grid grid-cols-3 gap-2 border-t border-border pt-4">
-          {[
-            { label: "Streak", value: `${s.topStreak}d` },
-            { label: "Longest", value: `${s.longest}d` },
-            { label: "Score", value: s.score },
-          ].map((x) => (
-            <div key={x.label}>
-              <div className="text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">
-                {x.label}
-              </div>
-              <div className="mt-1 text-[18px] font-bold leading-none tnum">{x.value}</div>
+        <div className="flex gap-2">
+          <select
+            value={pick}
+            onChange={(e) => setPick(e.target.value)}
+            className="h-10 w-full rounded-xl border border-input bg-background px-3 text-sm focus-ring"
+          >
+            <option value="">Select a participant…</option>
+            {others.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.name} · {LEVELS[u.level].label}
+              </option>
+            ))}
+          </select>
+          <Button disabled={!pick} onClick={() => pick && void setBuddy(pick as UserId)}>
+            Pair
+          </Button>
+        </div>
+
+        {nominators.length ? (
+          <div>
+            <CardLabel>Paired with you</CardLabel>
+            <div className="mt-2 flex flex-wrap gap-2">
+              {nominators.map((u) => (
+                <button
+                  key={u.id}
+                  onClick={() => void setBuddy(u.id)}
+                  className="flex items-center gap-1.5 rounded-full border border-border px-2 py-1 text-[12px] font-medium transition-colors hover:bg-accent focus-ring"
+                >
+                  <Avatar user={u} size={20} /> {u.shortName}
+                </button>
+              ))}
             </div>
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+function CheerComposer() {
+  const encourage = useApp((s) => s.encourage);
+  const [text, setText] = useState("");
+
+  const post = (kind: ReactionKind, message: string) => {
+    if (!message.trim()) return;
+    void encourage(null, kind, message.trim()); // null → broadcast to the group feed
+    setText("");
+  };
+
+  return (
+    <Card>
+      <CardContent className="space-y-3">
+        <CardTitle>Send a cheer to the group</CardTitle>
+        <div className="grid grid-cols-2 gap-2">
+          {QUICK.map((kind) => (
+            <Button
+              key={kind}
+              variant="outline"
+              size="sm"
+              className="justify-start"
+              onClick={() => post(kind, KIND_META[kind].canned)}
+            >
+              {KIND_META[kind].emoji} {KIND_META[kind].label}
+            </Button>
           ))}
         </div>
-
-        <div className="border-t border-border pt-4">
-          <CardLabel>Recent activity</CardLabel>
-          <ul className="mt-2.5 space-y-1.5">
-            {s.activity.map((a, i) => (
-              <li key={i} className="flex items-center gap-2 text-[12.5px]">
-                <span aria-hidden="true">{a.habit.emoji}</span>
-                <span className="min-w-0 flex-1 truncate">{a.habit.name}</span>
-                <span className="shrink-0 text-[11px] text-muted-foreground">
-                  {relativeDay(a.date)}
-                </span>
-              </li>
-            ))}
-            {s.activity.length === 0 ? (
-              <li className="text-[12.5px] text-muted-foreground">Nothing logged yet.</li>
-            ) : null}
-          </ul>
+        <div className="flex gap-2">
+          <Input
+            value={text}
+            placeholder="Say something to the cohort…"
+            onChange={(e) => setText(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && post("note", text)}
+          />
+          <Button size="icon" aria-label="Post" disabled={!text.trim()} onClick={() => post("note", text)}>
+            <Send />
+          </Button>
         </div>
       </CardContent>
     </Card>
   );
 }
 
+function GroupFeed({ users }: { users: User[] }) {
+  const encouragements = useApp((s) => s.data.encouragements);
+  const me = useCurrentProfile();
+  const byId = useMemo(() => new Map(users.map((u) => [u.id, u])), [users]);
+
+  const feed = useMemo(
+    () => encouragements.filter((e) => e.toUserId === null).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1)),
+    [encouragements],
+  );
+
+  return (
+    <Card>
+      <CardContent className="space-y-3">
+        <div className="flex items-center justify-between">
+          <CardTitle>Group feed</CardTitle>
+          <Badge variant="outline">{feed.length}</Badge>
+        </div>
+        <ul className="space-y-3">
+          {feed.map((e) => {
+            const from = byId.get(e.fromUserId);
+            if (!from) return null;
+            const mine = e.fromUserId === me.id;
+            return (
+              <li key={e.id} className={cn("flex gap-3 rounded-2xl p-2", mine && "bg-secondary")}>
+                <Avatar user={from} size={32} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline gap-2">
+                    <span className="text-[13px] font-semibold">{from.shortName}</span>
+                    <span aria-hidden="true">{KIND_META[e.kind].emoji}</span>
+                    <span className="text-[11px] text-muted-foreground">{timeAgo(e.createdAt)}</span>
+                  </div>
+                  <p className="mt-0.5 text-[13px] leading-relaxed">{e.message}</p>
+                </div>
+              </li>
+            );
+          })}
+          {feed.length === 0 ? (
+            <li className="py-8 text-center text-[13px] text-muted-foreground">
+              No cheers yet — send the first one.
+            </li>
+          ) : null}
+        </ul>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function Together() {
-  const data = useApp((s) => s.data);
-  const currentUserId = useApp((s) => s.currentUserId);
-  const encourage = useApp((s) => s.encourage);
-  const t = useChartTheme();
-  const [message, setMessage] = useState("");
-
-  useEffect(() => {
-    const unread = data.encouragements.some(
-      (e) => e.toUserId === currentUserId && e.read === false,
-    );
-    if (unread) {
-      data.encouragements.forEach((e) => {
-        if (e.toUserId === currentUserId) e.read = true;
-      });
-    }
-  }, [data.encouragements, currentUserId]);
-
-  const me = USERS[currentUserId];
-  const partner = USERS[currentUserId === "manish" ? "anuradha" : "manish"];
-
-  const days = lastNDays(14);
-  const series = useMemo(() => {
-    const a = dailySeries(data, "manish", days);
-    const b = dailySeries(data, "anuradha", days);
-    return days.map((d, i) => ({
-      label: String(dayNumber(d)),
-      Manish: Math.round(a[i].pct * 100),
-      Anuradha: Math.round(b[i].pct * 100),
-    }));
-  }, [data, days]);
-
-  const feed = data.encouragements.slice(0, 8);
-
-  // Milestones worth celebrating — 7/14/21/30 days, either partner.
-  const milestones = useMemo(() => {
-    const out: { user: User; habitName: string; days: number }[] = [];
-    for (const u of USER_LIST) {
-      const set = completionSet(data.completions.filter((c) => c.userId === u.id));
-      for (const h of activeHabits(data, u.id)) {
-        const streak = currentStreak(h, set);
-        if ([7, 14, 21, 30, 50, 100].includes(streak)) {
-          out.push({ user: u, habitName: h.name, days: streak });
-        }
-      }
-    }
-    return out.slice(0, 4);
-  }, [data]);
-
-  const send = (kind: ReactionKind, text: string) => {
-    void encourage(partner.id, kind, text);
-    setMessage("");
-  };
+  const users = useApp((s) => s.data.users);
+  const buddy = useBuddy();
 
   return (
     <div className="space-y-5 sm:space-y-6">
       <header>
-        <h1 className="text-[24px] font-bold tracking-tight sm:text-[28px]">Together</h1>
-        <p className="mt-0.5 text-[13px] text-muted-foreground">
-          Two people, same standard. Support first — the comparison is context, not a scoreboard.
-        </p>
+        <div className="flex items-center gap-3">
+          <div className="grid size-11 place-items-center rounded-2xl bg-primary text-primary-foreground">
+            <Users2 className="size-5" />
+          </div>
+          <div>
+            <h1 className="text-[24px] font-bold leading-tight tracking-tight sm:text-[28px]">
+              Community
+            </h1>
+            <p className="mt-0.5 text-[13px] text-muted-foreground">
+              {users.length} in the cohort. Buddies keep each other honest; the feed keeps everyone loud.
+            </p>
+          </div>
+        </div>
       </header>
 
-      {milestones.length ? (
-        <Card className="border-[hsl(var(--success)/0.3)] bg-[hsl(var(--success)/0.05)]">
-          <CardContent className="flex flex-wrap items-center gap-x-5 gap-y-2">
-            <PartyPopper className="size-5 shrink-0 text-[hsl(var(--success))]" />
-            {milestones.map((m, i) => (
-              <span key={i} className="text-[13px]">
-                <strong className="font-semibold">{m.user.shortName}</strong> hit{" "}
-                <strong className="font-semibold tnum">{m.days} days</strong> on {m.habitName}
-              </span>
-            ))}
-          </CardContent>
-        </Card>
-      ) : null}
-
       <div className="grid items-start gap-4 lg:grid-cols-2">
-        <PersonCard user={me} mine />
-        <PersonCard user={partner} mine={false} />
+        <BuddyCard />
+        <div className="space-y-4">
+          <CheerComposer />
+          {buddy ? null : (
+            <Card className="border-dashed">
+              <CardContent className="flex items-start gap-3">
+                <Sparkles className="mt-0.5 size-5 shrink-0 text-primary" />
+                <p className="text-[12.5px] text-muted-foreground">
+                  Tip: pick a buddy to unlock the head-to-head view. The group feed works either way —
+                  anyone can cheer.
+                </p>
+              </CardContent>
+            </Card>
+          )}
+        </div>
       </div>
 
-      {/* ---------------------------------------------------------------- */}
-      {/* Two series, so: legend present AND both lines directly labelled    */}
-      {/* ---------------------------------------------------------------- */}
-      <Card>
-        <CardContent>
-          <div className="flex flex-wrap items-start justify-between gap-3">
-            <div>
-              <CardTitle>Side by side, last 14 days</CardTitle>
-              <p className="mt-1 text-[12.5px] text-muted-foreground">
-                Daily completion for each of you.
-              </p>
-            </div>
-            <div className="flex items-center gap-4">
-              {USER_LIST.map((u) => (
-                <span key={u.id} className="flex items-center gap-1.5 text-[12px] font-medium">
-                  <span
-                    className="size-2.5 rounded-full"
-                    style={{ background: `hsl(var(${u.accentVar}))` }}
-                    aria-hidden="true"
-                  />
-                  {u.shortName}
-                </span>
-              ))}
-            </div>
-          </div>
-
-          <div className="mt-5 h-[230px] w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={series} margin={{ top: 6, right: 12, bottom: 0, left: -18 }}>
-                <CartesianGrid stroke={t.grid} vertical={false} />
-                <XAxis
-                  dataKey="label"
-                  tick={{ fill: t.axis, fontSize: 11 }}
-                  tickLine={false}
-                  axisLine={false}
-                  minTickGap={6}
-                />
-                <YAxis
-                  tick={{ fill: t.axis, fontSize: 11 }}
-                  tickLine={false}
-                  axisLine={false}
-                  domain={[0, 100]}
-                  ticks={[0, 50, 100]}
-                  tickFormatter={(v) => `${v}%`}
-                />
-                <Tooltip
-                  cursor={{ stroke: t.axis, strokeDasharray: "3 3" }}
-                  content={<ChartTooltip formatter={(v) => `${v}%`} />}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="Manish"
-                  stroke={t["u-manish"]}
-                  strokeWidth={2}
-                  dot={false}
-                  activeDot={{ r: 4, strokeWidth: 2, stroke: t.card }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="Anuradha"
-                  stroke={t["u-anuradha"]}
-                  strokeWidth={2}
-                  dot={false}
-                  activeDot={{ r: 4, strokeWidth: 2, stroke: t.card }}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* ---------------------------------------------------------------- */}
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
-        <Card>
-          <CardContent>
-            <CardTitle>Send {partner.shortName} something</CardTitle>
-            <p className="mt-1 text-[12.5px] text-muted-foreground">
-              A quick nudge, or write your own.
-            </p>
-
-            <div className="mt-4 grid grid-cols-2 gap-2">
-              {REACTIONS.map(({ kind, icon: Icon, label, text }) => (
-                <Button
-                  key={kind}
-                  variant="outline"
-                  size="sm"
-                  className="justify-start"
-                  onClick={() => send(kind, text)}
-                >
-                  <Icon /> {label}
-                </Button>
-              ))}
-            </div>
-
-            <div className="mt-3 flex gap-2">
-              <Input
-                value={message}
-                placeholder={`Write to ${partner.shortName}…`}
-                onChange={(e) => setMessage(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && message.trim()) send("note", message.trim());
-                }}
-              />
-              <Button
-                size="icon"
-                aria-label="Send"
-                disabled={!message.trim()}
-                onClick={() => message.trim() && send("note", message.trim())}
-              >
-                <Send />
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card>
-          <CardContent>
-            <CardTitle>Shared messages</CardTitle>
-            <ul className="mt-4 space-y-3">
-              {feed.map((e) => {
-                const from = USERS[e.fromUserId];
-                return (
-                  <li key={e.id} className="flex gap-3">
-                    <Avatar user={from} size={30} />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-baseline gap-2">
-                        <span className="text-[13px] font-semibold">{from.shortName}</span>
-                        <span className="text-[11px] text-muted-foreground">
-                          → {USERS[e.toUserId].shortName} · {timeAgo(e.createdAt)}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 text-[13px] leading-relaxed text-muted-foreground">
-                        {e.message}
-                      </p>
-                    </div>
-                  </li>
-                );
-              })}
-              {feed.length === 0 ? (
-                <li className="py-8 text-center text-[13px] text-muted-foreground">
-                  Nothing yet — send the first one.
-                </li>
-              ) : null}
-            </ul>
-          </CardContent>
-        </Card>
-      </div>
+      <GroupFeed users={users} />
     </div>
   );
 }

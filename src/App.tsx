@@ -1,7 +1,7 @@
 import { Suspense, lazy, useEffect } from "react";
 import { useApp } from "@/lib/store";
 import { useAuth } from "@/lib/auth";
-import { SignIn, Unprovisioned } from "@/pages/SignIn";
+import { SignIn } from "@/pages/SignIn";
 import { useRoute } from "@/lib/useRoute";
 import { AppShell } from "@/components/layout/AppShell";
 import { Today } from "@/pages/Today";
@@ -13,6 +13,10 @@ import { Habits } from "@/pages/Habits";
 const Progress = lazy(() => import("@/pages/Progress").then((m) => ({ default: m.Progress })));
 const Together = lazy(() => import("@/pages/Together").then((m) => ({ default: m.Together })));
 const Goals = lazy(() => import("@/pages/Goals").then((m) => ({ default: m.Goals })));
+const Challenge = lazy(() => import("@/pages/Challenge").then((m) => ({ default: m.Challenge })));
+const Badges = lazy(() => import("@/pages/Badges").then((m) => ({ default: m.Badges })));
+const Leaderboard = lazy(() => import("@/pages/Leaderboard").then((m) => ({ default: m.Leaderboard })));
+const Admin = lazy(() => import("@/pages/Admin").then((m) => ({ default: m.Admin })));
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 function Loading({ label }: { label?: string }) {
@@ -40,8 +44,7 @@ export default function App() {
     void initAuth();
   }, [initAuth]);
 
-  // You are always yourself. Without a backend there is nothing to enforce, so
-  // the switcher stays; signed in, the identity is the account you logged into.
+  // You are always yourself: the signed-in account drives the current user.
   useEffect(() => {
     if (authUserId) setUser(authUserId);
   }, [authUserId, setUser]);
@@ -54,7 +57,6 @@ export default function App() {
 
   if (authStatus === "loading") return <Loading label="Checking your session…" />;
   if (authStatus === "signed-out") return <SignIn />;
-  if (authStatus === "unprovisioned") return <Unprovisioned />;
 
   return (
     <TooltipProvider delayDuration={250}>
@@ -63,6 +65,18 @@ export default function App() {
           <Loading label="Loading your tracker…" />
         ) : route === "today" ? (
           <Today navigate={navigate} />
+        ) : route === "challenge" ? (
+          <Suspense fallback={<Loading />}>
+            <Challenge />
+          </Suspense>
+        ) : route === "badges" ? (
+          <Suspense fallback={<Loading />}>
+            <Badges />
+          </Suspense>
+        ) : route === "leaderboard" ? (
+          <Suspense fallback={<Loading />}>
+            <Leaderboard />
+          </Suspense>
         ) : route === "tracker" ? (
           <Tracker />
         ) : route === "habits" ? (
@@ -75,9 +89,13 @@ export default function App() {
           <Suspense fallback={<Loading />}>
             <Together />
           </Suspense>
-        ) : (
+        ) : route === "goals" ? (
           <Suspense fallback={<Loading />}>
             <Goals />
+          </Suspense>
+        ) : (
+          <Suspense fallback={<Loading />}>
+            <Admin />
           </Suspense>
         )}
       </AppShell>
